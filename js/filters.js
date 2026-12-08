@@ -15,6 +15,24 @@ const SWEAR = [
   'putain', 'merde', 'connard*', 'connasse', 'salope*', 'enculé*', 'encule*', 'pute', 'putes', 'nique', 'niquer',
   // Urdu / Hindi (romanised)
   'chutiya*', 'madarchod*', 'behenchod*', 'bhenchod*', 'bhosdi*', 'gandu', 'harami', 'kutta', 'kutti', 'randi',
+  // Spanish / Portuguese
+  'puta', 'putas', 'puto', 'putos', 'mierda', 'joder', 'coño', 'cabrón*', 'pendej*', 'gilipollas', 'chinga*', 'carajo', 'hijo de puta',
+  'caralho', 'porra', 'merda', 'foder', 'fodase', 'foda-se', 'filho da puta', 'buceta', 'cacete', 'arrombad*',
+  // German
+  'scheiße', 'scheisse', 'scheiß*', 'ficken', 'fick*', 'arschloch*', 'hurensohn*', 'fotze', 'wichser', 'schlampe', 'hure',
+  // Russian
+  'блять', 'бля', 'блядь', 'сука', 'суки', 'хуй*', 'пизд*', 'ебать', 'ебал*', 'еба*', 'мудак*', 'нахуй', 'пиздец', 'гандон',
+  // Turkish
+  'siktir*', 'sikerim', 'amk', 'amına', 'orospu*', 'piç', 'yarrak', 'göt', 'pezevenk*', 'kahpe',
+  // Indonesian / Malay
+  'bangsat', 'kontol', 'memek', 'ngentot', 'bajingan', 'pukimak', 'puki', 
+  // Persian
+  'کیر', 'کس کش', 'جنده*', 'کونی', 'حرومزاده', 'گاییدم',
+  // Hindi / Bengali (script)
+  'चूतिया*', 'मादरचोद*', 'बहनचोद*', 'भेनचोद*', 'भोसड़ी*', 'गांडू', 'हरामी', 'रंडी', 'कुत्ते', 'साला',
+  'চুদ*', 'মাগী', 'খানকি*', 'শালা', 'হারামি', 'বাল', 'কুত্তা',
+  // Swahili / Somali / Hausa
+  'msenge', 'kuma', 'mkundu', 'shoga', 'wasmo', 'dhilo', 'naaya', 'gaangaan', 'ɗan iska', 'dan iska', 'karuwa', 'shege', 'ɓarawo',
   // Arabic (script and romanised)
   'كس', 'كسمك', 'شرموط*', 'منيوك*', 'قحب*', 'زب', 'خول', 'عرص*', 'متناك*', 'sharmouta', 'sharmoota', 'kuss', 'manyak', 'ayre', 'ayri',
 ];
@@ -36,6 +54,16 @@ const SONG_BEEP = [
   'liquor', 'whiskey', 'vodka', 'tequila', 'champagne', 'wine', 'beer', 'rum', 'henny', 'hennessy', 'casino', 'gamble', 'gambling', 'lottery',
   // violence
   'kill*', 'murder*', 'glock*', 'shoot him', 'shoot them', 'pull the trigger', 'slaughter*',
+  // Other languages: intoxicants, zina, occult (songs only)
+  'alcohol', 'borracho', 'borracha', 'cerveza', 'vino', 'droga*', 'sexo', 'diablo', 'brujería',
+  'cerveja', 'bêbado', 'bêbada', 'vinho', 'diabo', 'feitiço',
+  'bier', 'betrunken', 'wodka', 'teufel', 'drogen',
+  'водка', 'пиво', 'пьяный', 'пьяная', 'наркотик*', 'секс', 'дьявол',
+  'içki', 'rakı', 'sarhoş', 'şarap', 'bira', 'uyuşturucu', 'şeytan', 'büyü',
+  'mabuk', 'arak', 'narkoba', 'ganja', 'seks', 'setan', 'syaitan', 'sihir', 'judi',
+  'شراب', 'مست', 'مستی', 'ودکا', 'شیطان', 'جادو',
+  'शराब', 'नशा', 'दारू', 'शैतान', 'जादू', 'জাদু', 'মদ', 'নেশা', 'শয়তান',
+  'pombe', 'bangi', 'ngono', 'shetani', 'uchawi', 'khamri', 'barasada', 'qamar', 'sixir', 'giya', 'barasa', 'sihiri', 'shaiɗan',
   // Arabic
   'زنا', 'سكس', 'عاهر*', 'خمر', 'خمره', 'نبيذ', 'ويسكي', 'سكران', 'سكرانه', 'مخدر*', 'حشيش', 'بوسني', 'بوسه', 'عشيقتي', 'عشيقي',
   'الهي', 'معبودي', 'اعبدك', 'سحر', 'ساحر*', 'شيطان*', 'ابليس', 'ماسوني*', 'الماسونيه', 'قمار', 'كازينو', 'ابراج', 'برجك',
@@ -57,7 +85,8 @@ function norm(s) {
     .normalize('NFKC')
     .replace(/[ً-ٰٟـ]/g, '')
     .replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
-    .replace(/[^\p{L}\p{N}' ]+/gu, ' ')
+    .replace(/ی/g, 'ي').replace(/ک/g, 'ك')
+    .replace(/[^\p{L}\p{M}\p{N}' ]+/gu, ' ')
     .replace(/'/g, '')
     .trim();
 }

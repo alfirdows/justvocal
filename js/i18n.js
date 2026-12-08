@@ -2,13 +2,18 @@
 // Arabic and Urdu are right-to-left. Machine-assisted translations: have a native speaker
 // review them before the public launch.
 
-export const UI_LANGS = [['en', 'English'], ['ar', 'العربية'], ['ur', 'اردو'], ['fr', 'Français']];
+export const UI_LANGS = [['en', 'English'], ['ar', 'العربية'], ['ur', 'اردو'], ['fr', 'Français'], ['tr', 'Türkçe'], ['id', 'Bahasa Indonesia'],
+  ['ms', 'Bahasa Melayu'], ['bn', 'বাংলা'], ['fa', 'فارسی'], ['ha', 'Hausa'], ['sw', 'Kiswahili'], ['so', 'Soomaali'], ['om', 'Afaan Oromoo'],
+  ['es', 'Español'], ['pt', 'Português'], ['de', 'Deutsch'], ['ru', 'Русский'], ['hi', 'हिन्दी']];
+// Extra languages live in js/lang/<code>.js and load only when chosen.
+const PACKS = ['tr', 'id', 'ms', 'bn', 'fa', 'ha', 'sw', 'so', 'om', 'es', 'pt', 'de', 'ru', 'hi'];
+const RTL = ['ar', 'ur', 'fa'];
 
 const D = {
   en: {},
   ar: {
     Automatic: 'تلقائي',
-    linkPh: 'أو الصق رابطًا (تيك توك، يوتيوب، ملف .mp3…)',
+    linkPh: 'أو الصق رابطًا مباشرًا لملف صوت أو فيديو',
     "noMatch": "لا ملفات تطابق «{q}».",
     "Something went wrong.": "حدث خطأ ما.",
     "beepedIn": "أُخفيت {n} كلمة سيئة بلطف في «{name}».",
@@ -128,7 +133,7 @@ const D = {
   },
   ur: {
     Automatic: 'خودکار',
-    linkPh: 'یا لنک چسپاں کریں (ٹک ٹاک، یوٹیوب، ‎.mp3…)',
+    linkPh: 'یا کسی آڈیو یا ویڈیو فائل کا براہِ راست لنک چسپاں کریں',
     "noMatch": "«{q}» سے کوئی فائل نہیں ملی۔",
     "Something went wrong.": "کچھ غلط ہو گیا۔",
     "beepedIn": "«{name}» میں {n} برے الفاظ نرمی سے چھپائے گئے۔",
@@ -248,7 +253,7 @@ const D = {
   },
   fr: {
     Automatic: 'Automatique',
-    linkPh: 'Ou collez un lien (TikTok, YouTube, un .mp3…)',
+    linkPh: 'Ou collez un lien direct vers un fichier audio ou vidéo',
     "noMatch": "Aucun fichier ne correspond à « {q} ».",
     "Something went wrong.": "Un problème est survenu.",
     "beepedIn": "{n} gros mot(s) masqué(s) en douceur dans « {name} ».",
@@ -370,7 +375,7 @@ const D = {
 
 // English text for keys that are not plain sentences.
 const EN = {
-  linkPh: 'Or paste a link (TikTok, YouTube, a .mp3…)',
+  linkPh: 'Or paste a direct link to an audio or video file',
   "noMatch": "No files match “{q}”.",
     "beepedIn": "{n} bad word(s) softly beeped in “{name}”.",
     "blockedToast": "“{name}” was blocked. Tap Why? to see the reason.",
@@ -409,18 +414,23 @@ const EN = {
   beepedNote: '{n} bad word(s) were softly beeped.',
 };
 
-let lang = 'en';
-export function setLang(l) {
+let lang = 'en', pack = null;
+export async function setLang(l) {
+  pack = null;
+  if (PACKS.includes(l)) {
+    try { pack = (await import(`./lang/${l}.js`)).default; D[l] = pack.ui; } catch { l = 'en'; }
+  }
   lang = D[l] ? l : 'en';
-  const rtl = lang === 'ar' || lang === 'ur';
+  const rtl = RTL.includes(lang);
   document.documentElement.lang = lang;
   document.documentElement.dir = rtl ? 'rtl' : 'ltr';
 }
 export const getLang = () => lang;
+export const getPack = () => pack;
 export function guessLang() {
   for (const l of navigator.languages || [navigator.language || 'en']) {
     const c = l.slice(0, 2).toLowerCase();
-    if (D[c]) return c;
+    if (D[c] || PACKS.includes(c)) return c;
   }
   return 'en';
 }

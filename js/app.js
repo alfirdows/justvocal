@@ -636,7 +636,7 @@ async function openSettings() {
   const pct = info.quota ? Math.min(100, (info.used / info.quota) * 100) : 0;
   openModal(`<h3>${t('Settings')}</h3>
     <div class="set">
-      <div class="set-row"><div><b>${t('App language')}</b><small>English · العربية · اردو · Français</small></div>
+      <div class="set-row"><div><b>${t('App language')}</b></div>
         <select class="field" id="uiSel" style="width:auto;margin:0">${UI_LANGS.map(([c, n]) => `<option value="${c}" ${getLang() === c ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="set-row"><div><b>${t('Main language')}</b><small>${t('langSub')}</small></div>
         <select class="field" id="langSel" style="width:auto;margin:0">${pipe.LANGS.map(([c, n]) => `<option value="${c}" ${state.settings.lang === c ? 'selected' : ''}>${c === 'auto' ? t('Automatic') : n}</option>`).join('')}</select></div>
@@ -675,7 +675,7 @@ async function openSettings() {
     $('#langSel', s).onchange = async (e) => { state.settings.lang = e.target.value; await store.setSetting('lang', e.target.value); };
     $('#uiSel', s).onchange = async (e) => {
       await store.setSetting('uiLang', e.target.value);
-      setLang(e.target.value); applyStatic(); renderList(); renderJobs();
+      await setLang(e.target.value); applyStatic(); renderList(); renderJobs();
       if (state.playing) renderPlayer(state.playing.kind === 'video' && !state.playing.clean && !state.playing.conv);
       openSettings();
     };
@@ -767,7 +767,7 @@ async function takeShared() {
 }
 
 (async function init() {
-  setLang(await store.getSetting('uiLang', guessLang()));
+  await setLang(await store.getSetting('uiLang', guessLang()));
   applyStatic();
   await loadSettings();
   await refresh();

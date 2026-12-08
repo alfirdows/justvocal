@@ -17,7 +17,7 @@ const PART = 29; // seconds per part (Whisper reads up to 30 s at a time)
 const SR = 44100;
 
 export const LANGS = [['auto', 'Automatic'], ['en', 'English'], ['ar', 'العربية'], ['ur', 'اردو'], ['fr', 'Français'], ['tr', 'Türkçe'], ['ms', 'Melayu'],
-  ['id', 'Indonesia'], ['bn', 'বাংলা'], ['so', 'Soomaali'], ['fa', 'فارسی'], ['hi', 'हिन्दी'], ['es', 'Español'], ['de', 'Deutsch']];
+  ['id', 'Indonesia'], ['bn', 'বাংলা'], ['so', 'Soomaali'], ['fa', 'فارسی'], ['hi', 'हिन्दी'], ['es', 'Español'], ['de', 'Deutsch'], ['pt', 'Português'], ['ru', 'Русский'], ['sw', 'Kiswahili'], ['ha', 'Hausa']];
 export const defaultLang = () => 'auto';
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

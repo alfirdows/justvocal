@@ -1,10 +1,8 @@
 // JustVocal — notices with their evidence, in each interface language.
 // Qur'an links go to Quran.com, hadith links to sunnah.com (sahih or hasan only, checked on the site).
-import { getLang } from './i18n.js';
+import { getLang, getPack } from './i18n.js';
 
-const q = (ref, label) => `<a href="https://quran.com/${ref}" target="_blank" rel="noopener">${label}</a>`;
-const h = (ref, label) => `<a href="https://sunnah.com/${ref}" target="_blank" rel="noopener">${label}</a>`;
-const PBUH = '<span class="pbuh">ﷺ</span>';
+import { q, h, PBUH } from './evidence.js';
 
 const N = {
   en: {
@@ -164,8 +162,9 @@ const G = {
   },
 };
 
-export function notices() { return N[getLang()] || N.en; }
+export function notices() { const p = getPack(); return N[getLang()] || (p && p.n) || N.en; }
 export function guide(key) {
-  const g = (G[getLang()] || G.en)[key] || G.en[key];
+  const p = getPack();
+  const g = ((G[getLang()] || (p && p.g) || G.en)[key]) || G.en[key];
   return { name: g[0], steps: g[1], why: g[2] };
 }
