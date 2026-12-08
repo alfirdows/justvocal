@@ -1,6 +1,6 @@
 // JustVocal — service worker: works offline, adds the security headers that let the
 // AI engine use several processor cores, and receives files shared from other apps.
-const VERSION = 'jv-shell-v1';
+const VERSION = 'jv-shell-v2';
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/icons.js', 'js/store.js', 'js/pipeline.js', 'js/engine.js', 'js/engine.worker.js', 'js/assets.js',
