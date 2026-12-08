@@ -242,3 +242,34 @@ video.pl-video { width: 100%; max-height: 38vh; border-radius: 14px; background:
 [dir=rtl] .switch::after { left: auto; right: 3px; }
 .pbuh { font-family: 'IBM Plex Sans Arabic', 'Noto Naskh Arabic', 'Geeza Pro', 'Segoe UI Symbol', serif; font-weight: 400; }
 [dir=rtl] .sheet .x { float: left; margin: -8px 0 0 -8px; }
+
+/* Captions (fonts: SIL Open Font License, served from this site) */
+@font-face { font-family: 'JV Naskh'; font-weight: 700; font-display: swap; src: url(vendor/fonts/cap/noto-naskh-arabic-arabic-700-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: 'JV Naskh'; font-weight: 700; font-display: swap; src: url(vendor/fonts/cap/noto-naskh-arabic-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'JV Amiri'; font-weight: 700; font-display: swap; src: url(vendor/fonts/cap/amiri-arabic-700-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: 'JV Amiri'; font-weight: 700; font-display: swap; src: url(vendor/fonts/cap/amiri-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'JV Cairo'; font-weight: 700; font-display: swap; src: url(vendor/fonts/cap/cairo-arabic-700-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: 'JV Cairo'; font-weight: 700; font-display: swap; src: url(vendor/fonts/cap/cairo-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'JV Kufi'; font-weight: 700; font-display: swap; src: url(vendor/fonts/cap/reem-kufi-arabic-700-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: 'JV Kufi'; font-weight: 700; font-display: swap; src: url(vendor/fonts/cap/reem-kufi-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'JV Lora'; font-weight: 700; font-display: swap; src: url(vendor/fonts/cap/lora-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+.cap-box { min-height: 0; text-align: center; padding: 6px 4px 2px; }
+.cap-box:empty { padding: 0; }
+.cap-line { display: inline-block; font-weight: 700; line-height: 1.5; color: var(--cap, #fff); font-size: 100%; max-width: 100%; }
+.cap-box .cap-line { font-size: calc(17px * var(--k, 1)); }
+.cap-line span { transition: opacity .15s; }
+.cap-line.look-soft, .cap-line.look-glow { text-shadow: 0 1px 8px rgba(0,0,0,.55), 0 1px 2px rgba(0,0,0,.6); }
+.cap-line.look-glow span.dim { opacity: .45; }
+.cap-line.look-band { background: rgba(10,12,16,.62); padding: 4px 14px; border-radius: 12px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.cap-line.look-card { background: rgba(255,255,255,.94); color: #111418; padding: 4px 14px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+.cap-line.look-outline { -webkit-text-stroke: 3px rgba(0,0,0,.9); paint-order: stroke fill; }
+/* On the audio player the captions sit on a calm dark strip so every look stays readable. */
+#plCap:not(.over) { background: #14181d; border-radius: 12px; margin-top: 8px; padding: 10px 12px; }
+#plCap:not(.over):empty, #plCap[hidden] { display: none; }
+.pl-vwrap { position: relative; }
+.cap-box.over { position: absolute; left: 0; right: 0; bottom: 64px; pointer-events: none; padding: 0 6%; }
+.cap-prev { background: linear-gradient(135deg, #2a3138, #14181d); border-radius: 14px; padding: 26px 14px; margin: 6px 0 12px; }
+.cap-opts { display: grid; gap: 6px; margin-bottom: 10px; }
+.cap-opts b { font-size: 14px; margin-top: 6px; }
+.seg.wrap { flex-wrap: wrap; height: auto; }
+.seg .sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--line-strong); margin-inline-end: 6px; vertical-align: -2px; }

@@ -1,0 +1,90 @@
+// JustVocal — put the cleaned sound back into the video.
+// The picture is copied packet by packet (never re-encoded), so its quality is exactly the original.
+// Only the sound track is replaced. Output is written as it goes, so long videos do not fill memory.
+import { openMedia } from './media.js';
+
+let MB = null, aacReady = null;
+const mb = async () => (MB ||= await import('../vendor/mediabunny/mediabunny.min.mjs'));
+
+async function ensureAac(M) {
+  if (await M.canEncodeAudio('aac')) return true;
+  // Browsers without a built-in AAC encoder get a small open-source one (FFmpeg's, compiled to WASM).
+  aacReady ||= import('../vendor/mediabunny/mediabunny-aac-encoder.min.mjs').then((x) => { x.registerAacEncoder(); });
+  await aacReady;
+  return M.canEncodeAudio('aac');
+}
+
+// videoBlob: the original file. audioBlob: the cleaned sound. Returns { blob, ext, type }.
+export async function replaceAudio(videoBlob, audioBlob, onProgress = () => {}) {
+  const M = await mb();
+  const input = new M.Input({ source: new M.BlobSource(videoBlob), formats: M.ALL_FORMATS });
+  const vt = await input.getPrimaryVideoTrack();
+  if (!vt) throw new Error('This file has no picture.');
+  const vcodec = vt.codec;
+  const dur = await input.computeDuration();
+
+  // MP4 for the usual codecs; WebM when the picture is VP8 (which MP4 cannot hold).
+  const useMp4 = ['avc', 'hevc', 'vp9', 'av1'].includes(vcodec);
+  const format = useMp4 ? new M.Mp4OutputFormat({ fastStart: 'fragmented' }) : new M.WebMOutputFormat();
+  let acodec = null;
+  if (useMp4 && await ensureAac(M)) acodec = 'aac';
+  else if (await M.canEncodeAudio('opus')) acodec = 'opus';
+  if (!acodec || !format.getSupportedVideoCodecs().includes(vcodec)) throw new Error('This browser cannot save this video type. The clean sound is still saved as MP3.');
+
+  // Pieces are appended in order; the few header fixes written later are applied at the end.
+  const parts = [], patches = [];
+  let size = 0;
+  const writable = new WritableStream({
+    write(chunk) {
+      const d = chunk.data.slice();
+      if (chunk.position === size) { parts.push(new Blob([d])); size += d.byteLength; }
+      else if (chunk.position > size) { parts.push(new Blob([new Uint8Array(chunk.position - size)]), new Blob([d])); size = chunk.position + d.byteLength; }
+      else patches.push([chunk.position, d]);
+    },
+  });
+  const output = new M.Output({ format, target: new M.StreamTarget(writable, { chunked: true, chunkSize: 8 * 1024 * 1024 }) });
+  const vsrc = new M.EncodedVideoPacketSource(vcodec);
+  output.addVideoTrack(vsrc, { rotation: vt.rotation });
+  const asrc = new M.AudioSampleSource({ codec: acodec, bitrate: 192000 });
+  output.addAudioTrack(asrc);
+  await output.start();
+
+  const decoderConfig = await vt.getDecoderConfig();
+  const sink = new M.EncodedPacketSink(vt);
+  const media = await openMedia(audioBlob);
+  const aIt = media.chunks(10)[Symbol.asyncIterator]();
+  let aNext = (await aIt.next()).value, aTime = 0, first = true;
+
+  // Feed sound slightly ahead of the picture so both tracks advance together.
+  const feedAudioUntil = async (t) => {
+    while (aNext && aTime <= t + 2) {
+      const { left, right, start } = aNext;
+      const data = new Float32Array(left.length * 2);
+      data.set(left, 0); data.set(right, left.length);
+      const s = new M.AudioSample({ data, format: 'f32-planar', numberOfChannels: 2, sampleRate: 44100, timestamp: start });
+      await asrc.add(s);
+      s.close();
+      aTime = start + left.length / 44100;
+      const r = await aIt.next();
+      aNext = r.done ? null : r.value;
+    }
+  };
+
+  let n = 0;
+  for await (const pkt of sink.packets()) {
+    await feedAudioUntil(pkt.timestamp);
+    await vsrc.add(pkt, first ? { decoderConfig } : undefined);
+    first = false;
+    if (++n % 200 === 0) onProgress(Math.min(0.99, pkt.timestamp / (dur || 1)));
+  }
+  await feedAudioUntil(Infinity);
+  await output.finalize();
+  onProgress(1);
+  const type = useMp4 ? 'video/mp4' : 'video/webm';
+  let blob = new Blob(parts);
+  for (const [pos, d] of patches) {
+    const end = pos + d.byteLength;
+    blob = new Blob([blob.slice(0, pos), d, end < blob.size ? blob.slice(end) : new Blob([])]);
+  }
+  return { blob: new Blob([blob], { type }), ext: useMp4 ? 'mp4' : 'webm', type };
+}

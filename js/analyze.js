@@ -66,3 +66,14 @@ export function summarize({ probs, windows, hop, win, times }) {
     },
   };
 }
+
+// Per-window levels used by the voice gate: how much voice, instrument and "music" each window has.
+const VOICE = [0, 1, 2, 3, 4, 5, C.singing, C.choir, C.chant, C.rapping, C.humming, C.maleSinging, C.femaleSinging, C.childSinging, C.acapella];
+export function windowLevels(probs, windows) {
+  const out = [];
+  for (let w = 0; w < windows; w++) {
+    const r = probs.subarray(w * NC, (w + 1) * NC);
+    out.push({ voice: maxOf(r, VOICE), inst: Math.max(maxOf(r, INSTRUMENTS), r[C.beatbox]), music: Math.max(r[C.music], maxOf(r, GENRES)) });
+  }
+  return out;
+}

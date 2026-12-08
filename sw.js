@@ -1,10 +1,10 @@
 // JustVocal — service worker: works offline, adds the security headers that let the
 // AI engine use several processor cores, and receives files shared from other apps.
-const VERSION = 'jv-shell-v5';
+const VERSION = 'jv-shell-v6';
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/icons.js', 'js/store.js', 'js/pipeline.js', 'js/engine.js', 'js/engine.worker.js', 'js/assets.js',
-  'js/dsp.js', 'js/analyze.js', 'js/media.js', 'vendor/mediabunny/mediabunny.min.mjs', 'js/filters.js', 'js/audio.js', 'js/mp3.worker.js', 'js/notices.js', 'js/i18n.js', 'js/evidence.js',
+  'js/dsp.js', 'js/analyze.js', 'js/media.js', 'vendor/mediabunny/mediabunny.min.mjs', 'js/filters.js', 'js/audio.js', 'js/mp3.worker.js', 'js/notices.js', 'js/i18n.js', 'js/evidence.js', 'js/remux.js', 'js/daf.js', 'js/captions.js',
   'vendor/ort/ort.webgpu.min.mjs', 'vendor/ort/ort-wasm-simd-threaded.asyncify.mjs',
   'vendor/transformers/transformers.web.min.js', 'vendor/lame/lamejs.js',
   'vendor/fonts/inter-latin-wght-normal.woff2', 'vendor/fonts/inter-latin-ext-wght-normal.woff2', 'vendor/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2', 'vendor/fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2',

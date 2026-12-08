@@ -161,3 +161,75 @@ export function studioChain(ctx) {
   gL.connect(merge, 0, 0); gR.connect(merge, 0, 1); merge.connect(out);
   return { input, output: out };
 }
+
+// ---------------- Voice gate ----------------
+// Mutes stretches that the detector heard as "no voice, but instrument or music" (fade-out tails,
+// intros, breaks), with short fades so it never clicks. levels: windowLevels(); win/hop in seconds.
+export function gateWindows(channels, sr, levels, { win = 4, hop = 2, offset = 0 } = {}) {
+  const n = channels[0].length, dur = n / sr;
+  // Loudness of each window: a window with no voice that is also very quiet is only leftover bleed.
+  const quiet = levels.map((_, i) => {
+    const a = Math.max(0, Math.round((i * hop - offset) * sr)), b = Math.min(n, Math.round((i * hop - offset + win) * sr));
+    let e = 0;
+    for (let s = a; s < b; s++) { const v = channels[0][s]; e += v * v; }
+    return b > a ? 10 * Math.log10(e / (b - a) + 1e-12) < -45 : false;
+  });
+  const bad = levels.map((l, i) => l.voice < 0.12 && (l.inst >= 0.08 || l.music >= 0.15 || quiet[i]));
+  // A moment is muted only when every window that covers it says "no voice".
+  const muted = [];
+  for (let t = 0; t < dur; t += 0.25) {
+    let cover = 0, allBad = true;
+    levels.forEach((_, i) => {
+      const a = i * hop - offset, b = a + win;
+      if (t >= a && t < b) { cover++; if (!bad[i]) allBad = false; }
+    });
+    muted.push(cover > 0 && allBad);
+  }
+  const g = new Float32Array(muted.length + 1);
+  muted.forEach((m, i) => { g[i] = m ? 0 : 1; });
+  g[muted.length] = g[muted.length - 1] ?? 1;
+  let mutedSec = 0;
+  const step = Math.round(0.25 * sr), fade = Math.round(0.08 * sr);
+  for (let i = 0; i < muted.length; i++) {
+    if (!muted[i]) continue;
+    mutedSec += 0.25;
+    const s0 = i * step, s1 = Math.min(n, s0 + step);
+    const prevOn = i === 0 || !muted[i - 1], nextOn = i === muted.length - 1 || !muted[i + 1];
+    for (let s = s0; s < s1; s++) {
+      let k = 0;
+      if (prevOn && s - s0 < fade) k = Math.cos(((s - s0) / fade) * Math.PI / 2);
+      if (nextOn && s1 - s < fade) k = Math.max(k, Math.cos(((s1 - s) / fade) * Math.PI / 2));
+      for (const c of channels) c[s] *= k;
+    }
+  }
+  return mutedSec;
+}
+
+// A gentle downward expander: very quiet sound between words (faint music bleed) is faded to silence.
+// The threshold follows the voice level, so normal and soft speech are never touched.
+export function quietGate(channels, sr, { below = 38, floorDb = -60 } = {}) {
+  const n = channels[0].length, F = Math.round(0.02 * sr), frames = Math.ceil(n / F);
+  const db = new Float32Array(frames);
+  for (let f = 0; f < frames; f++) {
+    let e = 0; const a = f * F, b = Math.min(n, a + F);
+    for (let s = a; s < b; s++) { const v = (channels[0][s] + (channels[1] ? channels[1][s] : channels[0][s])) * 0.5; e += v * v; }
+    db[f] = 10 * Math.log10(e / Math.max(1, b - a) + 1e-12);
+  }
+  const sorted = Array.from(db).sort((x, y) => x - y);
+  const loud = sorted[Math.floor(sorted.length * 0.95)] ?? -100;
+  if (loud < -50) return; // nearly silent part: leave it
+  const thr = Math.max(floorDb, loud - below);
+  // Hold open 150 ms after sound, open fast (5 ms), close slowly (80 ms).
+  const holdF = Math.round(0.15 / 0.02);
+  const open = new Uint8Array(frames);
+  let hold = 0;
+  for (let f = 0; f < frames; f++) { if (db[f] >= thr) { open[f] = 1; hold = holdF; } else if (hold > 0) { open[f] = 1; hold--; } }
+  for (let f = frames - 1, h = 0; f >= 0; f--) { if (db[f] >= thr) h = 3; else if (h > 0) { open[f] = 1; h--; } } // look-ahead 60 ms
+  const att = 1 - Math.exp(-1 / (0.005 * sr)), rel = 1 - Math.exp(-1 / (0.08 * sr));
+  let gcur = open[0] ? 1 : 0;
+  for (let s = 0; s < n; s++) {
+    const tgt = open[Math.floor(s / F)];
+    gcur += (tgt - gcur) * (tgt > gcur ? att : rel);
+    if (gcur < 0.999) for (const c of channels) c[s] *= gcur;
+  }
+}

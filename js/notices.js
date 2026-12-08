@@ -24,6 +24,13 @@ const N = {
       note: 'Voice detection is a careful guess. Children and high male voices can be mistaken.',
     },
     swear: { ev: `“The believer is not one who reviles, curses, or is obscene or foul” (${h('tirmidhi:1977', "Jami' at-Tirmidhi 1977")}, graded hasan).` },
+    daf: {
+      title: 'Daf version (optional)',
+      body: 'This adds a plain daf on the song\u2019s own beat: one daf hit for each drum hit of the original, nothing more. No melody and no other instrument.',
+      ev: `The narrations about the daf are about girls and women at Eid and at weddings. Two girls played the daf in the Prophet\u2019s ${PBUH} house on the days of Eid, and he said to leave them (${h('bukhari:987', 'Sahih al-Bukhari 987')}). Girls played the daf at a wedding he attended (${h('bukhari:5147', 'Sahih al-Bukhari 5147')}). He said that the daf and announcing it are what separate a lawful marriage from an unlawful one (${h('nasai:3369', "Sunan an-Nasa'i 3369")}, ${h('ibnmajah:1896', 'Sunan Ibn Majah 1896')}, hasan).`,
+      close: 'So, as a gentle reminder: if you are a woman, you may use the daf version. Many scholars advise men to keep to the voice only. The clean voice stays the default.',
+      none: 'No beat was found in the original, so there is nothing for the daf to follow.',
+    },
     decode: { title: 'This file could not be opened', body: 'Neither your browser nor the built-in converter could read this file. It may be damaged or copy-protected.' },
     about: [
       'Everything happens on your own phone or computer. Your files are never uploaded. The AI tools download once, then work offline. There are no limits on how often you use it, or on file size, length or type.',
@@ -53,6 +60,13 @@ const N = {
       note: 'تمييز الصوت تقدير حذر، وقد يُخطئ في أصوات الأطفال والرجال ذوي الأصوات الحادة.',
     },
     swear: { ev: `قال النبي ${PBUH}: «لَيْسَ الْمُؤْمِنُ بِالطَّعَّانِ وَلَا اللَّعَّانِ وَلَا الْفَاحِشِ وَلَا الْبَذِيءِ» (${h('tirmidhi:1977', 'جامع الترمذي ١٩٧٧')}، حسن).` },
+    daf: {
+      title: 'نسخة الدف (اختيارية)',
+      body: 'تضيف دفًّا بسيطًا على إيقاع الأغنية نفسه: ضربة دف مكان كل ضربة طبل في الأصل، لا أكثر. بلا لحن ولا آلة أخرى.',
+      ev: `الروايات في الدف جاءت في الجواري والنساء في العيد والعرس. ضربت جاريتان بالدف في بيت النبي ${PBUH} في أيام العيد فقال: «دعهما» (${h('bukhari:987', 'صحيح البخاري ٩٨٧')}). وضربت الجواري بالدف في عرس حضره (${h('bukhari:5147', 'صحيح البخاري ٥١٤٧')}). وقال: «فَصْلُ مَا بَيْنَ الْحَلاَلِ وَالْحَرَامِ الدُّفُّ وَالصَّوْتُ فِي النِّكَاحِ» (${h('nasai:3369', 'سنن النسائي ٣٣٦٩')}، ${h('ibnmajah:1896', 'سنن ابن ماجه ١٨٩٦')}، حسن).`,
+      close: 'فتذكير لطيف: إن كنتِ امرأة فلكِ استعمال نسخة الدف. وينصح كثير من العلماء الرجال بالاكتفاء بالصوت. ويبقى الصوت النظيف هو الأصل.',
+      none: 'لم يُعثر على إيقاع في الأصل، فلا شيء يتبعه الدف.',
+    },
     decode: { title: 'تعذّر فتح هذا الملف', body: 'لم يستطع المتصفح ولا المحوّل المدمج قراءة هذا الملف. قد يكون تالفًا أو محميًا.' },
     about: [
       'كل شيء يحدث على هاتفك أو حاسوبك. لا تُرفع ملفاتك أبدًا. تُنزَّل أدوات الذكاء الاصطناعي مرة واحدة ثم تعمل بلا إنترنت. لا حدود لعدد مرات الاستخدام ولا لحجم الملف أو طوله أو نوعه.',
@@ -163,6 +177,8 @@ const G = {
 };
 
 export function notices() { const p = getPack(); return N[getLang()] || (p && p.n) || N.en; }
+// One notice, falling back to English when a language does not have it yet.
+export function notice(key) { return notices()[key] || N.en[key]; }
 export function guide(key) {
   const p = getPack();
   const g = ((G[getLang()] || (p && p.g) || G.en)[key]) || G.en[key];

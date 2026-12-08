@@ -2,9 +2,10 @@
 import { icon } from './icons.js';
 import * as store from './store.js';
 import * as pipe from './pipeline.js';
-import { notices, guide } from './notices.js';
+import { notices, notice, guide } from './notices.js';
 import { t, setLang, getLang, guessLang, applyStatic, UI_LANGS } from './i18n.js';
 import { studioChain } from './audio.js';
+import * as cap from './captions.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -229,13 +230,13 @@ async function play(id) {
   const a = audioEl();
   a.pause();
   if (curUrl) URL.revokeObjectURL(curUrl);
-  const key = it.clean || it.conv || it.orig;
-  const blob = await store.loadBlob(key, it.clean ? it.cleanType : it.conv ? it.convType : it.type);
+  const key = (state.dafOn && it.daf && !it.cleanVideo) ? it.daf : it.cleanVideo || it.clean || it.conv || it.orig;
+  const blob = await store.loadBlob(key, it.cleanVideo ? it.cleanVideoType : it.clean ? it.cleanType : it.conv ? it.convType : it.type);
   curUrl = URL.createObjectURL(blob);
   state.playing = it;
   trim = null;
   studioOn = it.cleaned ? state.settings.studio : false;
-  const showVideo = it.kind === 'video' && !it.clean && !it.conv;
+  const showVideo = it.kind === 'video' && (!!it.cleanVideo || (!it.clean && !it.conv));
   renderPlayer(showVideo);
   if (showVideo) {
     videoEl = $('#plVideo');
@@ -285,6 +286,7 @@ function onTime() {
   if (tEl) tEl.textContent = `${fmtTime(m.currentTime)} / ${fmtTime(m.duration || state.playing.duration)}`;
   if (trim && m.currentTime >= trim.b) { m.pause(); m.currentTime = trim.a; }
   drawWave();
+  drawCap(m.currentTime);
   const now = Date.now();
   if (now - posSaveT > 5000) { posSaveT = now; savePos(m.currentTime); }
 }
@@ -304,7 +306,7 @@ function renderPlayer(showVideo) {
   p.innerHTML = `<div class="pl">
     <div class="pl-top"><span class="pl-title">${esc(it.name)}</span><span class="pl-time" id="plTime">0:00 / ${fmtTime(it.duration)}</span>
       <button class="icon-btn" data-pl="close" aria-label="Close player">${icon('x')}</button></div>
-    ${showVideo ? '<video class="pl-video" id="plVideo" playsinline controls></video>' : `<div class="wave" id="plWave"><canvas id="plCanvas"></canvas></div>`}
+    ${showVideo ? '<div class="pl-vwrap"><video class="pl-video" id="plVideo" playsinline controls></video><div class="cap-box over" id="plCap"></div></div>' : `<div class="wave" id="plWave"><canvas id="plCanvas"></canvas></div><div class="cap-box" id="plCap"></div>`}
     <div class="pl-ctrl">
       <div class="pl-main">
         <button class="icon-btn" data-pl="back" aria-label="Back 10 seconds">${icon('rotate-ccw')}</button>
@@ -315,6 +317,8 @@ function renderPlayer(showVideo) {
         <button class="chip" data-pl="speed" aria-label="Playback speed">${speed}×</button>
         ${showVideo ? '' : `<button class="chip ${studioOn ? 'on' : ''}" data-pl="studio" aria-pressed="${studioOn}">${icon('mic')}${t('Studio Voice')}</button>
         <button class="chip" data-pl="trim">${icon('scissors')}${t('Trim')}</button>`}
+        ${it.captions && it.captions.length ? `<button class="chip ${state.settings.capOn ? 'on' : ''}" data-pl="cap">${icon('captions')}${t('Captions')}</button>` : ''}
+        ${it.daf && !showVideo ? `<button class="chip ${state.dafOn ? 'on' : ''}" data-pl="daf" aria-pressed="${!!state.dafOn}">${icon('drum')}${t('Daf')}</button>` : ''}
         <button class="chip" data-pl="download">${icon('download')}${t('Save')}</button>
       </div>
     </div>
@@ -340,6 +344,17 @@ function renderPlayer(showVideo) {
     v.addEventListener('pause', syncPlayBtn);
   }
   syncPlayBtn();
+}
+
+let capLast = null;
+function capStyle() { return Object.assign({}, cap.DEFAULT_STYLE, state.settings.capStyle || {}); }
+function drawCap(time) {
+  const box = $('#plCap'), it = state.playing;
+  if (!box) return;
+  if (!it || !it.captions || !state.settings.capOn) { if (capLast !== '') { box.innerHTML = ''; capLast = ''; } box.hidden = true; return; }
+  box.hidden = false;
+  const html = cap.lineHtml(cap.lineAt(it.captions, time), time, capStyle(), esc);
+  if (html !== capLast) { box.innerHTML = html; capLast = html; }
 }
 
 function drawWave() {
@@ -439,6 +454,17 @@ $('#player').addEventListener('click', async (e) => {
       toast(studioOn ? t('Studio Voice on: fuller, polished voice.') : t('Studio Voice off: the plain voice.'));
       break;
     case 'download': saveMenu(it); break;
+    case 'cap': captionsMenu(it); break;
+    case 'daf': {
+      state.dafOn = !state.dafOn;
+      const pos = a.currentTime, was = !a.paused;
+      const blob = await store.loadBlob(state.dafOn ? it.daf : it.clean, 'audio/mpeg');
+      if (curUrl) URL.revokeObjectURL(curUrl);
+      curUrl = URL.createObjectURL(blob);
+      a.src = curUrl; a.currentTime = pos; if (was) a.play();
+      b.classList.toggle('on', state.dafOn); b.setAttribute('aria-pressed', state.dafOn);
+      break;
+    }
     case 'trim': if (!trim) startTrim(); break;
     case 'trimCancel': endTrim(); break;
     case 'trimPlay': a.currentTime = trim.a; a.play(); break;
@@ -478,11 +504,14 @@ function saveMenu(it) {
     <div class="menu">
       <button class="btn ghost" data-dl="mp3">${icon('download')}${t('Download as MP3')}</button>
       ${it.kind === 'video' && !it.clean ? `<button class="btn ghost" data-dl="orig">${icon('file-video')}${t('Download the video')}</button>` : ''}
-      ${it.kind === 'video' && it.clean ? `<p style="font-size:14px">${t('videoNext')}</p>` : ''}
+      ${it.daf ? `<button class="btn ghost" data-dl="daf">${icon('drum')}${t('Download the daf version (MP3)')}</button>` : ''}
+      ${it.kind === 'video' && it.cleanVideo ? `<button class="btn ghost" data-dl="cv">${icon('file-video')}${t('Download the clean video')}</button>` : ''}
     </div>`, (s) => s.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-dl]');
     if (!b) return;
     if (b.dataset.dl === 'orig') downloadBlob(await store.loadBlob(it.orig, it.type), it.fileName);
+    else if (b.dataset.dl === 'daf') downloadBlob(await store.loadBlob(it.daf, 'audio/mpeg'), safeName(it.name) + ' (daf).mp3');
+    else if (b.dataset.dl === 'cv') downloadBlob(await store.loadBlob(it.cleanVideo, it.cleanVideoType), safeName(it.name) + '.' + (it.cleanVideoExt || 'mp4'));
     else {
       const name = safeName(it.name) + '.mp3';
       if (it.clean || /mpeg|mp3/.test(it.type)) {
@@ -519,6 +548,87 @@ function femaleSingingPrompt(it) {
       closeModal(); await refresh(); play(it.id);
     });
   });
+}
+
+// Captions: on/off, style with a live preview, .srt file, and a video copy with the captions drawn on.
+function captionsMenu(it) {
+  const st = capStyle();
+  const sample = it.captions.find((l) => l.w.length >= 4) || it.captions[0];
+  const opt = (key, list, cur) => `<div class="seg wrap" data-cs="${key}">${list.map(([v, l]) => `<button data-v="${v}" class="${String(cur) === String(v) ? 'on' : ''}" ${key === 'font' ? `style="font-family:${cap.fontStack(v)}"` : ''}>${key === 'color' ? `<i class="sw" style="background:${v}"></i>` : ''}${esc(t(l))}</button>`).join('')}</div>`;
+  const render = () => {
+    const s2 = capStyle();
+    $('#capPrev').innerHTML = cap.lineHtml(sample, sample.w[Math.floor(sample.w.length / 2)][0], s2, esc);
+  };
+  openModal(`<h3>${t('Captions')}</h3>
+    <div class="set">
+      <div class="set-row"><div><b>${t('Show captions')}</b><small>${t('capSub')}</small></div>${sw('capOn')}</div>
+    </div>
+    <div class="cap-prev"><div class="cap-box" id="capPrev"></div></div>
+    <div class="cap-opts">
+      <b>${t('Font')}</b>${opt('font', cap.FONTS.map((f) => [f[0], f[1]]), st.font)}
+      <b>${t('Look')}</b>${opt('look', cap.LOOKS, st.look)}
+      <b>${t('Colour')}</b>${opt('color', cap.COLORS, st.color)}
+      <b>${t('Size')}</b>${opt('size', cap.SIZES, st.size)}
+    </div>
+    <div class="menu">
+      <button class="btn ghost" data-c="srt">${icon('download')}${t('Download captions (.srt)')}</button>
+      ${it.kind === 'video' ? `<button class="btn ghost" data-c="burn">${icon('file-video')}${t('Video with captions on it')}</button><p style="font-size:13.5px">${t('burnNote')}</p>` : ''}
+    </div>`, (s) => {
+    render();
+    s.addEventListener('click', async (e) => {
+      const tg = e.target.closest('[data-sw]');
+      if (tg) {
+        const v = !state.settings.capOn; state.settings.capOn = v; await store.setSetting('capOn', v);
+        tg.classList.toggle('on', v); tg.setAttribute('aria-checked', v);
+        const chip = document.querySelector('[data-pl="cap"]'); if (chip) chip.classList.toggle('on', v);
+        capLast = null; drawCap(media().currentTime);
+      }
+      const b = e.target.closest('.seg[data-cs] button');
+      if (b) {
+        const key = b.parentElement.dataset.cs; let v = b.dataset.v; if (key === 'size') v = +v;
+        state.settings.capStyle = Object.assign(capStyle(), { [key]: v }); await store.setSetting('capStyle', state.settings.capStyle);
+        b.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+        render(); capLast = null; drawCap(media().currentTime);
+      }
+      const c = e.target.closest('[data-c]');
+      if (c && c.dataset.c === 'srt') downloadBlob(new Blob([cap.toSrt(it.captions)], { type: 'text/plain' }), safeName(it.name) + '.srt');
+      if (c && c.dataset.c === 'burn') { closeModal(); enqueue(burnTask(it.id)); }
+    });
+  });
+}
+function burnTask(id) {
+  return async () => {
+    const it = await store.getItem(id);
+    jobUpdate(id, { visible: true, stage: 'Drawing captions on the video', short: 'Captions', p: 0 });
+    renderList();
+    let blob;
+    try {
+      const src = await store.loadBlob(it.cleanVideo || it.orig, it.cleanVideo ? it.cleanVideoType : it.type);
+      blob = await cap.burnIn(src, it.captions, capStyle(), (p) => jobUpdate(id, { p }));
+    } finally { jobEnd(id); }
+    openModal(`<h3>${t('Your video is ready')}</h3><p>${esc(it.name)}</p><div class="row-btns"><button class="btn" id="saveNow" autofocus>${icon('download')}${t('Save to device')}</button></div>`,
+      (m) => { $('#saveNow', m).onclick = async () => { await downloadBlob(blob, safeName(it.name) + ' (captions).mp4'); closeModal(); }; });
+  };
+}
+
+// Optional daf version: a reminder with its evidence first, then the listener chooses.
+function dafPrompt(it) {
+  const n = notice('daf');
+  openModal(`<h3>${n.title}</h3><p>${n.body}</p><div class="ev">${n.ev}</div><p style="color:var(--ink)">${n.close}</p>
+    <div class="row-btns"><button class="btn quiet" data-close>${t('Keep the voice only')}</button><button class="btn" id="dafGo">${icon('drum')}${t('Make the daf version')}</button></div>`, (s) => {
+    $('#dafGo', s).onclick = () => { closeModal(); enqueue(dafTask(it.id)); };
+  });
+}
+function dafTask(id) {
+  return async () => {
+    jobUpdate(id, { visible: true, stage: 'Adding the daf', short: 'Daf', p: 0 });
+    renderList();
+    try {
+      const r = await pipe.makeDaf(id, (m) => jobUpdate(id, { stage: m.stage, p: m.p }));
+      if (r.none) { openModal(`<h3>${notice('daf').title}</h3><p>${notice('daf').none}</p>`); return; }
+      toast(t('Daf version ready. Switch it on in the player.'));
+    } finally { jobEnd(id); await refresh(); }
+  };
 }
 
 // ---------------- item menus ----------------
@@ -561,6 +671,7 @@ function moreMenu(it) {
       ${it.status === 'clean' ? `<button class="btn ghost" data-m="save">${icon('download')}${t('Save to device')}</button>` : ''}
       ${canExtra ? `<button class="btn ghost" data-m="extra">${icon('sparkles')}${t('Extra clean (slower, removes faint music)')}</button>` : ''}
       ${it.status === 'clean' && !(it.words && it.words.checked) && !state.jobs.has(it.id) ? `<button class="btn ghost" data-m="words">${icon('shield-check')}${t('Check for bad words')}</button>` : ''}
+      ${it.status === 'clean' && it.cleaned && !state.jobs.has(it.id) ? `<button class="btn ghost" data-m="daf">${icon('drum')}${it.daf ? t('Make the daf version again') : t('Daf version (optional)')}</button>` : ''}
       <button class="btn ghost" data-m="rename">${icon('pencil')}${t('Rename')}</button>
       <button class="btn danger" data-m="delete">${icon('trash-2')}${t('Delete')}</button>
     </div>`, (s) => s.addEventListener('click', async (e) => {
@@ -570,6 +681,7 @@ function moreMenu(it) {
     if (m === 'save') { closeModal(); saveMenu(it); }
     if (m === 'extra') { closeModal(); enqueue(cleanTask(it.id, { extra: true })); }
     if (m === 'words') { closeModal(); enqueue(wordsTask(it.id)); toast(t('Checking words in the background.')); }
+    if (m === 'daf') dafPrompt(it);
     if (m === 'rename') {
       s.innerHTML = `<h3>${t('Rename')}</h3><form id="rn"><input class="field" id="rnIn" value="${esc(it.name)}" autofocus maxlength="120"><div class="row-btns"><button type="button" class="btn quiet" data-close>${t('Cancel')}</button><button class="btn">${t('Save')}</button></div></form>`;
       const f = $('#rn', s), inp = $('#rnIn', s);
@@ -626,6 +738,8 @@ async function loadSettings() {
   s.mp3kbps = await store.getSetting('mp3kbps', 192);
   s.speed = await store.getSetting('speed', 1);
   s.lang = await store.getSetting('lang', pipe.defaultLang());
+  s.capOn = await store.getSetting('capOn', true);
+  s.capStyle = await store.getSetting('capStyle', null);
   s.hideFemaleNote = false;
 }
 const seg = (key, opts) => `<div class="seg" data-key="${key}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(state.settings[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
@@ -676,7 +790,7 @@ async function openSettings() {
     $('#uiSel', s).onchange = async (e) => {
       await store.setSetting('uiLang', e.target.value);
       await setLang(e.target.value); applyStatic(); renderList(); renderJobs();
-      if (state.playing) renderPlayer(state.playing.kind === 'video' && !state.playing.clean && !state.playing.conv);
+      if (state.playing) renderPlayer(state.playing.kind === 'video' && (!!state.playing.cleanVideo || (!state.playing.clean && !state.playing.conv)));
       openSettings();
     };
     $('#restoreIn', s).onchange = async (e) => {

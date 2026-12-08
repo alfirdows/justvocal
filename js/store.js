@@ -60,7 +60,7 @@ export async function patchItem(id, patch) {
 export async function deleteItem(id) {
   const it = await getItem(id);
   await tx('items', 'readwrite', (s) => s.delete(id));
-  if (it) for (const k of ['orig', 'clean']) if (it[k]) await deleteBlob(it[k]);
+  if (it) for (const k of ['orig', 'clean', 'conv', 'cleanVideo', 'daf']) if (it[k]) await deleteBlob(it[k]);
 }
 
 // ---------- settings ----------
@@ -139,7 +139,7 @@ export async function exportBackup(onProgress) {
   const parts = [], index = [];
   let offset = 0, i = 0;
   for (const it of items) {
-    for (const k of ['orig', 'clean']) {
+    for (const k of ['orig', 'clean', 'conv', 'cleanVideo', 'daf']) {
       if (!it[k]) continue;
       const b = await loadBlob(it[k]);
       if (!b) continue;
