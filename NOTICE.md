@@ -11,3 +11,5 @@
 | Mediabunny | Vanilagy/mediabunny | MPL-2.0 |
 | Inter font | rsms/inter | SIL Open Font License 1.1 |
 | Lucide icons | lucide-icons/lucide | ISC |
+| FFmpeg.wasm (converter for rare formats, loaded only when needed) | ffmpegwasm/ffmpeg.wasm 0.12.10; core built from FFmpeg | wrapper MIT; core GPL-2.0-or-later (source: https://github.com/ffmpegwasm/ffmpeg.wasm and https://ffmpeg.org) |
+| IBM Plex Sans Arabic font | IBM via @fontsource/ibm-plex-sans-arabic | SIL Open Font License 1.1 |

@@ -17,7 +17,8 @@ for (let i = 216; i <= 282; i++) if (i !== C.vocalMusic && i !== C.acapella) GEN
 const maxOf = (row, list) => { let m = 0; for (const i of list) if (row[i] > m) m = row[i]; return m; };
 
 // probs: Float32Array (windows x 527). Returns a summary used by the app.
-export function summarize({ probs, windows, hop, win }) {
+export function summarize({ probs, windows, hop, win, times }) {
+  const tAt = (i) => (times ? times[i] : i * hop);
   const rows = [];
   for (let w = 0; w < windows; w++) rows.push(probs.subarray(w * NC, (w + 1) * NC));
   const musicWin = [], singWin = [], speechWin = [];
@@ -43,7 +44,7 @@ export function summarize({ probs, windows, hop, win }) {
   const ranges = [];
   musicWin.forEach((v, i) => {
     if (!v) return;
-    const a = Math.max(0, i * hop - 2), b = i * hop + win + 2;
+    const a = Math.max(0, tAt(i) - 2), b = tAt(i) + win + 2;
     const last = ranges[ranges.length - 1];
     if (last && a <= last[1] + 4) last[1] = Math.max(last[1], b);
     else ranges.push([a, b]);

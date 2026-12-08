@@ -2,7 +2,8 @@
 import { icon } from './icons.js';
 import * as store from './store.js';
 import * as pipe from './pipeline.js';
-import { NOTICES, LINK_GUIDES } from './notices.js';
+import { notices, guide } from './notices.js';
+import { t, setLang, getLang, guessLang, applyStatic, UI_LANGS } from './i18n.js';
 import { studioChain } from './audio.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -13,7 +14,9 @@ const fmtTime = (s) => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
 };
 const fmtSize = (b) => (b > 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB');
-const fmtEta = (s) => (s == null ? '' : s < 60 ? 'less than a minute left' : `about ${Math.round(s / 60)} min left`);
+const fmtEta = (s) => (s == null ? '' : s < 60 ? t('lessMin') : t('aboutMin', { n: Math.round(s / 60) }));
+// Stage names come from the pipeline in English; show them in the app language.
+const tStage = (s) => { const m = /^Getting ready \((.*), first time only\)$/.exec(s || ''); return m ? t('gettingReady', { what: t(m[1]) }) : t(s || 'Starting'); };
 
 const state = { items: [], q: '', jobs: new Map(), playing: null, settings: {} };
 
@@ -49,14 +52,14 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidd
 // ---------------- library ----------------
 const badge = (it) => {
   const job = state.jobs.get(it.id);
-  if (job) return `<span class="badge b-checking">${esc(job.short || 'Working')}</span>`;
+  if (job) return `<span class="badge b-checking">${esc(t(job.short || 'Working'))}</span>`;
   switch (it.status) {
-    case 'clean': return `<span class="badge b-clean">${icon('check')}Clean</span>`;
-    case 'needs': return `<span class="badge b-needs">${icon('lock')}Needs cleaning</span>`;
-    case 'blocked': return `<span class="badge b-blocked">${icon('ban')}Blocked</span>`;
-    case 'error': return `<span class="badge b-blocked">${icon('circle-alert')}Can't open</span>`;
-    case 'cleaning': return `<span class="badge b-needs">${icon('lock')}Needs cleaning</span>`;
-    default: return '<span class="badge b-checking">Checking</span>';
+    case 'clean': return `<span class="badge b-clean">${icon('check')}${t('Clean')}</span>`;
+    case 'needs': return `<span class="badge b-needs">${icon('lock')}${t('Needs cleaning')}</span>`;
+    case 'blocked': return `<span class="badge b-blocked">${icon('ban')}${t('Blocked')}</span>`;
+    case 'error': return `<span class="badge b-blocked">${icon('circle-alert')}${t("Can't open")}</span>`;
+    case 'cleaning': return `<span class="badge b-needs">${icon('lock')}${t('Needs cleaning')}</span>`;
+    default: return `<span class="badge b-checking">${t('Checking')}</span>`;
   }
 };
 
@@ -66,12 +69,12 @@ function rowHtml(it) {
   const thumbIc = playable ? (isPlaying && !audioEl().paused ? 'pause' : 'play') : it.status === 'blocked' ? 'ban' : it.status === 'clean' ? 'audio-waveform' : 'lock';
   const sub = [badge(it)];
   if (it.duration) sub.push(`<span>${fmtTime(it.duration)}</span>`);
-  if (it.kind === 'video') sub.push(`<span>Video</span>`);
-  if (it.flags && it.flags.femaleSinging && it.status === 'clean') sub.push(`<span class="badge b-flag">${icon('info')}Woman singing</span>`);
-  if (it.words && it.words.beeped) sub.push(`<span>${it.words.beeped} word${it.words.beeped > 1 ? 's' : ''} beeped</span>`);
+  if (it.kind === 'video') sub.push(`<span>${t('Video')}</span>`);
+  if (it.flags && it.flags.femaleSinging && it.status === 'clean') sub.push(`<span class="badge b-flag">${icon('info')}${t('Woman singing')}</span>`);
+  if (it.words && it.words.beeped) sub.push(`<span>${t('wordsBeeped', { n: it.words.beeped })}</span>`);
   let act = '';
-  if (it.status === 'needs' && !state.jobs.has(it.id)) act = `<button class="btn sm" data-act="clean">${icon('sparkles')}Clean</button>`;
-  if (it.status === 'blocked' || it.status === 'error') act = `<button class="btn quiet sm" data-act="why">Why?</button>`;
+  if (it.status === 'needs' && !state.jobs.has(it.id)) act = `<button class="btn sm" data-act="clean">${icon('sparkles')}${t('Clean now')}</button>`;
+  if (it.status === 'blocked' || it.status === 'error') act = `<button class="btn quiet sm" data-act="why">${t('Why?')}</button>`;
   return `<li class="row ${isPlaying ? 'playing' : ''}" data-id="${esc(it.id)}">
     <button class="thumb ${playable ? 'play' : it.status === 'clean' ? '' : 'locked'}" data-act="${playable ? 'play' : 'why'}" aria-label="${playable ? 'Play' : 'Why is this locked?'} ${esc(it.name)}">${icon(thumbIc)}</button>
     <div class="meta"><button class="name" data-act="${playable ? 'play' : 'why'}">${esc(it.name)}</button><div class="sub">${sub.join('')}</div></div>
@@ -85,7 +88,7 @@ function renderList() {
   $('#list').innerHTML = items.map(rowHtml).join('');
   $('#count').textContent = state.items.length ? state.items.length : '';
   $('#empty').hidden = state.items.length > 0;
-  if (state.items.length && !items.length) $('#list').innerHTML = `<li class="empty">No files match “${esc(state.q)}”.</li>`;
+  if (state.items.length && !items.length) $('#list').innerHTML = `<li class="empty">${esc(t('noMatch', { q: state.q }))}</li>`;
 }
 async function refresh() {
   state.items = await store.listItems();
@@ -100,7 +103,7 @@ function renderJobs() {
     const C = 2 * Math.PI * 24;
     return `<div class="job" data-id="${esc(id)}">
       <div class="ring"><svg viewBox="0 0 56 56"><circle class="bg" cx="28" cy="28" r="24"/><circle class="fg" cx="28" cy="28" r="24" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - (j.p || 0))}"/></svg><span>${pct}%</span></div>
-      <div class="meta"><div class="job-title">${esc(it ? it.name : 'File')}</div><div class="job-stage">${esc(j.stage || 'Starting')}</div><div class="job-eta">${esc(j.eta != null ? fmtEta(j.eta) : j.hint || '')}</div></div>
+      <div class="meta"><div class="job-title">${esc(it ? it.name : 'File')}</div><div class="job-stage">${esc(tStage(j.stage))}</div><div class="job-eta">${esc(j.eta != null ? fmtEta(j.eta) : j.hint ? t(j.hint) : '')}</div></div>
       <div></div>
     </div>`;
   }).join('');
@@ -125,7 +128,7 @@ async function pump() {
   busy = true;
   let wake = null;
   try { wake = navigator.wakeLock ? await navigator.wakeLock.request('screen') : null; } catch { /* not allowed */ }
-  try { await t(); } catch (e) { console.error(e); toast(e.message || 'Something went wrong.'); }
+  try { await t(); } catch (e) { console.error(e); toast(e.message || t('Something went wrong.')); }
   try { wake && wake.release(); } catch { /* ignore */ }
   busy = false;
   await refresh();
@@ -149,14 +152,14 @@ function wordsTask(id) {
     renderList();
     try {
       const it = await pipe.checkWords(id, (m) => jobUpdate(id, { stage: m.stage, p: m.p }));
-      if (it && it.words && it.words.beeped) toast(`${it.words.beeped} bad word${it.words.beeped > 1 ? 's' : ''} softly beeped in “${it.name}”.`);
-      if (it && it.status === 'blocked') toast(`“${it.name}” was blocked. Tap Why? to see the reason.`);
+      if (it && it.words && it.words.beeped) toast(t('beepedIn', { n: it.words.beeped, name: it.name }));
+      if (it && it.status === 'blocked') toast(t('blockedToast', { name: it.name }));
     } finally { jobEnd(id); }
   };
 }
 function cleanTask(id, opts = {}) {
   return async () => {
-    jobUpdate(id, { visible: true, stage: 'Starting', short: 'Cleaning', p: 0, hint: 'You can use other apps. Keep this tab open.' });
+    jobUpdate(id, { visible: true, stage: 'Starting', short: 'Cleaning', p: 0, hint: 'keepOpen' });
     renderList();
     try {
       const r = await pipe.clean(id, (m) => jobUpdate(id, { stage: m.stage, p: m.p, eta: m.eta ?? null }), opts);
@@ -166,7 +169,7 @@ function cleanTask(id, opts = {}) {
         const it = state.items.find((x) => x.id === id);
         showWhy(it);
       } else {
-        celebrate(r.residual ? 'A little music may remain. Try “Extra clean” from the menu.' : 'Only the voice is left.');
+        celebrate(r.residual ? t('residual') : t('Only the voice is left.'));
       }
     } catch (e) {
       jobEnd(id);
@@ -176,8 +179,9 @@ function cleanTask(id, opts = {}) {
 }
 
 async function addFiles(files) {
-  const list = [...files].filter((f) => /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|aac|wav|ogg|opus|flac|mp4|mov|webm|mkv|m4v)$/i.test(f.name));
-  if (!list.length) { toast('Please choose an audio or video file.'); return; }
+  // No limit on type, size or number: anything the device can open (or FFmpeg can convert) works.
+  const list = [...files].filter((f) => f.size > 0);
+  if (!list.length) { toast(t('That file is empty.')); return; }
   store.askPersist();
   for (const f of list) {
     const it = await pipe.addFile(f);
@@ -185,7 +189,7 @@ async function addFiles(files) {
     enqueue(checkTask(it.id));
   }
   renderList();
-  toast(list.length > 1 ? `Added ${list.length} files. Checking them now.` : 'Added. Checking it now.');
+  toast(list.length > 1 ? t('addedN', { n: list.length }) : t('added1'));
 }
 
 // ---------------- player ----------------
@@ -225,13 +229,13 @@ async function play(id) {
   const a = audioEl();
   a.pause();
   if (curUrl) URL.revokeObjectURL(curUrl);
-  const key = it.clean || it.orig;
-  const blob = await store.loadBlob(key, it.clean ? it.cleanType : it.type);
+  const key = it.clean || it.conv || it.orig;
+  const blob = await store.loadBlob(key, it.clean ? it.cleanType : it.conv ? it.convType : it.type);
   curUrl = URL.createObjectURL(blob);
   state.playing = it;
   trim = null;
   studioOn = it.cleaned ? state.settings.studio : false;
-  const showVideo = it.kind === 'video' && !it.clean;
+  const showVideo = it.kind === 'video' && !it.clean && !it.conv;
   renderPlayer(showVideo);
   if (showVideo) {
     videoEl = $('#plVideo');
@@ -291,10 +295,10 @@ function renderPlayer(showVideo) {
   if (!it) { p.hidden = true; p.innerHTML = ''; return; }
   const notices = [];
   if (it.notice && it.notice.femaleSpeech && !state.settings.hideFemaleNote) {
-    notices.push(`<div class="notice" id="fsNote">${icon('info')}<span>${esc(NOTICES.femaleSpeech)}</span><button class="btn quiet sm" data-pl="hideNote">OK</button></div>`);
+    notices.push(`<div class="notice" id="fsNote">${icon('info')}<span>${esc(t('Woman’s voice note'))}</span><button class="btn quiet sm" data-pl="hideNote">${t('OK')}</button></div>`);
   }
   if (it.words && it.words.beeped) {
-    notices.push(`<div class="notice teal">${icon('shield-check')}<span>${it.words.beeped} bad word${it.words.beeped > 1 ? 's were' : ' was'} softly ${state.settings.beepMode === 'silence' ? 'muted' : 'beeped'}. ${NOTICES.swear.ev}</span></div>`);
+    notices.push(`<div class="notice teal">${icon('shield-check')}<span>${t('beepedNote', { n: it.words.beeped })} ${notices().swear.ev}</span></div>`);
   }
   const speed = state.settings.speed || 1;
   p.innerHTML = `<div class="pl">
@@ -309,9 +313,9 @@ function renderPlayer(showVideo) {
       </div>
       <div class="pl-side">
         <button class="chip" data-pl="speed" aria-label="Playback speed">${speed}×</button>
-        ${showVideo ? '' : `<button class="chip ${studioOn ? 'on' : ''}" data-pl="studio" aria-pressed="${studioOn}">${icon('mic')}Studio Voice</button>
-        <button class="chip" data-pl="trim">${icon('scissors')}Trim</button>`}
-        <button class="chip" data-pl="download">${icon('download')}Save</button>
+        ${showVideo ? '' : `<button class="chip ${studioOn ? 'on' : ''}" data-pl="studio" aria-pressed="${studioOn}">${icon('mic')}${t('Studio Voice')}</button>
+        <button class="chip" data-pl="trim">${icon('scissors')}${t('Trim')}</button>`}
+        <button class="chip" data-pl="download">${icon('download')}${t('Save')}</button>
       </div>
     </div>
     <div id="trimBar"></div>
@@ -385,9 +389,9 @@ function startTrim() {
     drawWave();
   };
   $('#trimBar').innerHTML = `<div class="trimbar"><span id="trimLen"></span><span class="sp"></span>
-    <button class="btn ghost sm" data-pl="trimPlay">${icon('play')}Preview</button>
-    <button class="btn quiet sm" data-pl="trimCancel">Cancel</button>
-    <button class="btn sm" data-pl="trimSave">Save as new file</button></div>`;
+    <button class="btn ghost sm" data-pl="trimPlay">${icon('play')}${t('Preview')}</button>
+    <button class="btn quiet sm" data-pl="trimCancel">${t('Cancel')}</button>
+    <button class="btn sm" data-pl="trimSave">${t('Save as new file')}</button></div>`;
   for (const k of [0, 1]) {
     const h = $('#th' + k);
     h.addEventListener('pointerdown', (e) => {
@@ -432,7 +436,7 @@ $('#player').addEventListener('click', async (e) => {
     case 'studio':
       studioOn = !studioOn; setupGraph(); routeStudio();
       b.classList.toggle('on', studioOn); b.setAttribute('aria-pressed', studioOn);
-      toast(studioOn ? 'Studio Voice on: fuller, polished voice.' : 'Studio Voice off: the plain voice.');
+      toast(studioOn ? t('Studio Voice on: fuller, polished voice.') : t('Studio Voice off: the plain voice.'));
       break;
     case 'download': saveMenu(it); break;
     case 'trim': if (!trim) startTrim(); break;
@@ -442,10 +446,10 @@ $('#player').addEventListener('click', async (e) => {
       const { a: s0, b: s1 } = trim;
       endTrim();
       const id = it.id;
-      jobUpdate(id, { visible: true, stage: 'Saving the trimmed part', p: 0, short: 'Trimming' });
+      jobUpdate(id, { visible: true, stage: 'Saving', p: 0, short: 'Trim' });
       try {
         await pipe.trim(id, s0, s1, (m) => jobUpdate(id, { p: m.p }));
-        toast('Saved as a new file in your library.');
+        toast(t('Saved as a new file in your library.'));
       } finally { jobEnd(id); await refresh(); }
       break;
     }
@@ -453,37 +457,46 @@ $('#player').addEventListener('click', async (e) => {
   }
 });
 
-function downloadBlob(blob, name) {
-  const u = URL.createObjectURL(blob);
-  const a = Object.assign(document.createElement('a'), { href: u, download: name });
+// A real download to the device (Files / Downloads), never just opening the audio in a tab.
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+async function downloadBlob(blob, name) {
+  const file = new File([blob], name, { type: 'application/octet-stream' });
+  // iPhone/iPad (especially the installed app): the Share sheet has "Save to Files".
+  if (isIOS && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const u = URL.createObjectURL(file);
+  const a = Object.assign(document.createElement('a'), { href: u, download: name, rel: 'noopener' });
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(u), 30000);
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+  toast(isIOS ? t('downloadedIOS') : t('downloaded'));
 }
 const safeName = (s) => s.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'JustVocal';
 
 function saveMenu(it) {
-  openModal(`<h3>Save to your device</h3><p>${esc(it.name)}</p>
+  openModal(`<h3>${t('Save to device')}</h3><p>${esc(it.name)}</p>
     <div class="menu">
-      <button class="btn ghost" data-dl="mp3">${icon('download')}Download as MP3</button>
-      ${it.kind === 'video' && !it.clean ? `<button class="btn ghost" data-dl="orig">${icon('file-video')}Download the video</button>` : ''}
-      ${it.kind === 'video' && it.clean ? `<p style="font-size:14px">Saving the cleaned voice back into the video is coming next. For now you get the clean audio as MP3.</p>` : ''}
+      <button class="btn ghost" data-dl="mp3">${icon('download')}${t('Download as MP3')}</button>
+      ${it.kind === 'video' && !it.clean ? `<button class="btn ghost" data-dl="orig">${icon('file-video')}${t('Download the video')}</button>` : ''}
+      ${it.kind === 'video' && it.clean ? `<p style="font-size:14px">${t('videoNext')}</p>` : ''}
     </div>`, (s) => s.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-dl]');
     if (!b) return;
     if (b.dataset.dl === 'orig') downloadBlob(await store.loadBlob(it.orig, it.type), it.fileName);
     else {
-      let blob = it.clean ? await store.loadBlob(it.clean, 'audio/mpeg') : null;
-      if (!blob) {
-        if (/mpeg|mp3/.test(it.type)) blob = await store.loadBlob(it.orig, it.type);
-        else {
-          closeModal();
-          toast('Converting to MP3…');
-          const { decodeFile, encodeMp3 } = await import('./audio.js');
-          const a = await decodeFile(await store.loadBlob(it.orig));
-          blob = await encodeMp3(a.left, a.right, a.sampleRate, state.settings.mp3kbps);
-        }
+      const name = safeName(it.name) + '.mp3';
+      if (it.clean || /mpeg|mp3/.test(it.type)) {
+        await downloadBlob(await store.loadBlob(it.clean || it.orig), name);
+      } else {
+        closeModal();
+        jobUpdate(it.id, { visible: true, stage: 'Converting to MP3', p: 0, short: 'Converting' });
+        let blob;
+        try { blob = await pipe.toMp3(it.id, (m) => jobUpdate(it.id, { stage: m.stage, p: m.p })); } finally { jobEnd(it.id); }
+        // A fresh tap is needed for the save to be allowed after a long conversion.
+        openModal(`<h3>${t('Your MP3 is ready')}</h3><p>${esc(it.name)}</p><div class="row-btns"><button class="btn" id="saveNow" autofocus>${icon('download')}${t('Save to device')}</button></div>`,
+          (m) => { $('#saveNow', m).onclick = async () => { await downloadBlob(blob, name); closeModal(); }; });
+        return;
       }
-      downloadBlob(blob, safeName(it.name) + '.mp3');
     }
     closeModal();
   }));
@@ -491,16 +504,16 @@ function saveMenu(it) {
 
 // Shown once before a song that is likely sung by a woman. Kind, with evidence; the listener chooses.
 function femaleSingingPrompt(it) {
-  const n = NOTICES['female-singing'];
+  const n = notices()['female-singing'];
   openModal(`<h3>${n.title}</h3><p>${n.body}</p><div class="ev">${n.ev}</div>
     <p style="color:var(--ink)">${n.close}</p>
-    <div class="row-btns"><button class="btn quiet" data-f="play">I understand, play</button><button class="btn" data-f="leave" autofocus>Leave it for Allah</button></div>
-    <p style="font-size:13.5px">${n.note} <button class="linkish" data-f="male">It's a man or a child</button></p>`, (s) => {
+    <div class="row-btns"><button class="btn quiet" data-f="play">${t('I understand, play')}</button><button class="btn" data-f="leave" autofocus>${t('Leave it for Allah')}</button></div>
+    <p style="font-size:13.5px">${n.note} <button class="linkish" data-f="male">${t("It's a man or a child")}</button></p>`, (s) => {
     s.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-f]');
       if (!b) return;
       const f = b.dataset.f;
-      if (f === 'leave') { closeModal(); toast('May Allah reward you for it.'); return; }
+      if (f === 'leave') { closeModal(); toast(t('May Allah reward you for it.')); return; }
       if (f === 'play') await store.patchItem(it.id, { flagAck: true });
       if (f === 'male') await store.patchItem(it.id, { flags: { femaleSinging: false }, voiceOverride: 'not-female' });
       closeModal(); await refresh(); play(it.id);
@@ -512,16 +525,16 @@ function femaleSingingPrompt(it) {
 function showWhy(it) {
   if (!it) return;
   if (it.status === 'needs' || it.status === 'cleaning') {
-    const n = NOTICES.music;
+    const n = notices().music;
     openModal(`<h3>${n.title}</h3><p>${n.body}</p><div class="ev">${n.ev}</div>
-      <div class="row-btns"><button class="btn" data-go="clean">${icon('sparkles')}Clean now</button></div>`, (s) => {
+      <div class="row-btns"><button class="btn" data-go="clean">${icon('sparkles')}${t('Clean now')}</button></div>`, (s) => {
       s.querySelector('[data-go]').onclick = () => { closeModal(); enqueue(cleanTask(it.id)); };
     });
     return;
   }
-  const n = NOTICES[it.reason] || NOTICES.decode;
+  const N = notices(); const n = N[it.reason] || N.decode;
   let extra = '';
-  if (it.reason === 'female-singing') extra = `<p style="font-size:14px">${n.note}</p><div class="row-btns"><button class="btn ghost" data-go="male">It's a man or a child</button></div>`;
+  if (it.reason === 'female-singing') extra = `<p style="font-size:14px">${n.note}</p><div class="row-btns"><button class="btn ghost" data-go="male">${t("It's a man or a child")}</button></div>`;
   if (it.reason === 'lyrics' && it.words && it.words.topics) {
     const t = Object.entries(it.words.topics).filter(([, v]) => v).map(([k, v]) => `${{ zina: 'zina', violence: 'violence', drugs: 'intoxicants', mocking: 'mocking religion' }[k]} (${v})`).join(', ');
     if (t) extra = `<p style="font-size:14px">Found: ${esc(t)}.</p>`;
@@ -535,7 +548,7 @@ function showWhy(it) {
       closeModal(); await refresh();
       const fresh = state.items.find((x) => x.id === it.id);
       if (fresh.status === 'needs') enqueue(cleanTask(it.id));
-      toast('Thank you. Unlocked.');
+      toast(t('Thank you. Unlocked.'));
     };
   });
 }
@@ -543,31 +556,31 @@ function showWhy(it) {
 function moreMenu(it) {
   const canExtra = it.cleaned && !state.jobs.has(it.id);
   openModal(`<h3 style="padding-right:40px">${esc(it.name)}</h3>
-    <p>${[it.duration ? fmtTime(it.duration) : '', fmtSize(it.size || 0), new Date(it.added).toLocaleDateString()].filter(Boolean).join(' · ')}${it.speed ? ` · cleaned at ${it.speed}× real time` : ''}</p>
+    <p>${[it.duration ? fmtTime(it.duration) : '', fmtSize(it.size || 0), new Date(it.added).toLocaleDateString()].filter(Boolean).join(' · ')}${it.speed ? ` · ${t('cleanedAt', { x: it.speed })}` : ''}</p>
     <div class="menu">
-      ${it.status === 'clean' ? `<button class="btn ghost" data-m="save">${icon('download')}Save to device</button>` : ''}
-      ${canExtra ? `<button class="btn ghost" data-m="extra">${icon('sparkles')}Extra clean (slower, removes faint music)</button>` : ''}
-      ${it.status === 'clean' && !(it.words && it.words.checked) && !state.jobs.has(it.id) ? `<button class="btn ghost" data-m="words">${icon('shield-check')}Check for bad words</button>` : ''}
-      <button class="btn ghost" data-m="rename">${icon('pencil')}Rename</button>
-      <button class="btn danger" data-m="delete">${icon('trash-2')}Delete</button>
+      ${it.status === 'clean' ? `<button class="btn ghost" data-m="save">${icon('download')}${t('Save to device')}</button>` : ''}
+      ${canExtra ? `<button class="btn ghost" data-m="extra">${icon('sparkles')}${t('Extra clean (slower, removes faint music)')}</button>` : ''}
+      ${it.status === 'clean' && !(it.words && it.words.checked) && !state.jobs.has(it.id) ? `<button class="btn ghost" data-m="words">${icon('shield-check')}${t('Check for bad words')}</button>` : ''}
+      <button class="btn ghost" data-m="rename">${icon('pencil')}${t('Rename')}</button>
+      <button class="btn danger" data-m="delete">${icon('trash-2')}${t('Delete')}</button>
     </div>`, (s) => s.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]');
     if (!b) return;
     const m = b.dataset.m;
     if (m === 'save') { closeModal(); saveMenu(it); }
     if (m === 'extra') { closeModal(); enqueue(cleanTask(it.id, { extra: true })); }
-    if (m === 'words') { closeModal(); enqueue(wordsTask(it.id)); toast('Checking words in the background.'); }
+    if (m === 'words') { closeModal(); enqueue(wordsTask(it.id)); toast(t('Checking words in the background.')); }
     if (m === 'rename') {
-      s.innerHTML = `<h3>Rename</h3><form id="rn"><input class="field" id="rnIn" value="${esc(it.name)}" autofocus maxlength="120"><div class="row-btns"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn">Save</button></div></form>`;
+      s.innerHTML = `<h3>${t('Rename')}</h3><form id="rn"><input class="field" id="rnIn" value="${esc(it.name)}" autofocus maxlength="120"><div class="row-btns"><button type="button" class="btn quiet" data-close>${t('Cancel')}</button><button class="btn">${t('Save')}</button></div></form>`;
       const f = $('#rn', s), inp = $('#rnIn', s);
       inp.focus(); inp.select();
       f.onsubmit = async (ev) => { ev.preventDefault(); const v = inp.value.trim(); if (v) { await store.patchItem(it.id, { name: v }); await refresh(); } closeModal(); };
     }
     if (m === 'delete') {
-      s.innerHTML = `<h3>Delete this file?</h3><p>“${esc(it.name)}” will be removed from this device. This cannot be undone.</p><div class="row-btns"><button class="btn quiet" data-close>Keep it</button><button class="btn danger" id="delYes">${icon('trash-2')}Delete</button></div>`;
+      s.innerHTML = `<h3>${t('Delete this file?')}</h3><p>${esc(t('deleteSub', { name: it.name }))}</p><div class="row-btns"><button class="btn quiet" data-close>${t('Keep it')}</button><button class="btn danger" id="delYes">${icon('trash-2')}${t('Delete')}</button></div>`;
       $('#delYes', s).onclick = async () => {
         if (state.playing && state.playing.id === it.id) { media().pause(); state.playing = null; renderPlayer(); }
-        await store.deleteItem(it.id); closeModal(); await refresh(); toast('Deleted.');
+        await store.deleteItem(it.id); closeModal(); await refresh(); toast(t('Deleted.'));
       };
     }
   }));
@@ -581,7 +594,7 @@ $('#list').addEventListener('click', (e) => {
   const act = b.dataset.act;
   if (act === 'play') play(id);
   else if (act === 'clean') enqueue(cleanTask(id));
-  else if (act === 'why') { if (it.status === 'checking' || state.jobs.has(id)) toast('Still working on this file…'); else showWhy(it); }
+  else if (act === 'why') { if (it.status === 'checking' || state.jobs.has(id)) toast(t('Still working on this file…')); else showWhy(it); }
   else if (act === 'more') moreMenu(it);
 });
 
@@ -589,6 +602,7 @@ $('#list').addEventListener('click', (e) => {
 function celebrate(sub) {
   const el = $('#celebrate');
   $('#celSub').textContent = sub;
+  $('.cel-title').textContent = t('Clean');
   const n = 15;
   $('#celWave').innerHTML = Array.from({ length: n }, (_, i) => {
     const mid = 1 - Math.abs(i - (n - 1) / 2) / ((n - 1) / 2);
@@ -620,18 +634,20 @@ const sw = (key) => `<button class="switch ${state.settings[key] ? 'on' : ''}" d
 async function openSettings() {
   const info = await store.storageInfo();
   const pct = info.quota ? Math.min(100, (info.used / info.quota) * 100) : 0;
-  openModal(`<h3>Settings</h3>
+  openModal(`<h3>${t('Settings')}</h3>
     <div class="set">
-      <div class="set-row"><div><b>Bad words</b><small>A soft, quiet beep, or silence.</small></div>${seg('beepMode', [['beep', 'Soft beep'], ['silence', 'Silence']])}</div>
-      <div class="set-row"><div><b>Main language</b><small>The language most of your files are in, for the word check.</small></div>
-        <select class="field" id="langSel" style="width:auto;margin:0">${pipe.LANGS.map(([c, n]) => `<option value="${c}" ${state.settings.lang === c ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div class="set-row"><div><b>Studio Voice</b><small>Fuller, polished voice after cleaning. No instruments.</small></div>${sw('studio')}</div>
-      <div class="set-row"><div><b>Check words automatically</b><small>For files under 20 minutes.</small></div>${sw('autoWords')}</div>
-      <div class="set-row"><div><b>Clean automatically</b><small>Start cleaning as soon as music is found.</small></div>${sw('autoClean')}</div>
-      <div class="set-row"><div><b>MP3 quality</b><small>Higher is clearer, lower is smaller.</small></div>${seg('mp3kbps', [[128, '128'], [192, '192']])}</div>
-      <div class="set-row" style="display:block"><b>Storage on this device</b><small style="display:block">${fmtSize(info.used)} used${info.quota ? ` of about ${fmtSize(info.quota)} available` : ''}${info.persisted ? ' · protected from auto-delete' : ''}</small><div class="meter"><i style="width:${pct.toFixed(1)}%"></i></div></div>
-      <div class="set-row"><div><b>Backup</b><small>One file with your whole library, to move it to a new phone.</small></div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn ghost sm" data-b="export">${icon('archive')}Save backup</button><button class="btn ghost sm" data-b="import">${icon('folder-open')}Restore</button></div></div>
+      <div class="set-row"><div><b>${t('App language')}</b><small>English · العربية · اردو · Français</small></div>
+        <select class="field" id="uiSel" style="width:auto;margin:0">${UI_LANGS.map(([c, n]) => `<option value="${c}" ${getLang() === c ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="set-row"><div><b>${t('Main language')}</b><small>${t('langSub')}</small></div>
+        <select class="field" id="langSel" style="width:auto;margin:0">${pipe.LANGS.map(([c, n]) => `<option value="${c}" ${state.settings.lang === c ? 'selected' : ''}>${c === 'auto' ? t('Automatic') : n}</option>`).join('')}</select></div>
+      <div class="set-row"><div><b>${t('Bad words')}</b><small>${t('beepSub')}</small></div>${seg('beepMode', [['beep', t('Soft beep')], ['silence', t('Silence')]])}</div>
+      <div class="set-row"><div><b>${t('Studio Voice')}</b><small>${t('studioSub')}</small></div>${sw('studio')}</div>
+      <div class="set-row"><div><b>${t('Check words automatically')}</b><small>${t('autoWordsSub')}</small></div>${sw('autoWords')}</div>
+      <div class="set-row"><div><b>${t('Clean automatically')}</b><small>${t('autoCleanSub')}</small></div>${sw('autoClean')}</div>
+      <div class="set-row"><div><b>${t('MP3 quality')}</b><small>${t('mp3Sub')}</small></div>${seg('mp3kbps', [[128, '128'], [192, '192']])}</div>
+      <div class="set-row" style="display:block"><b>${t('Storage on this device')}</b><small style="display:block">${info.quota ? t('usedOf', { used: fmtSize(info.used), quota: fmtSize(info.quota) }) : fmtSize(info.used)}${info.persisted ? ' · ' + t('protected') : ''}</small><div class="meter"><i style="width:${pct.toFixed(1)}%"></i></div></div>
+      <div class="set-row"><div><b>${t('Backup')}</b><small>${t('backupSub')}</small></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn ghost sm" data-b="export">${icon('archive')}${t('Save backup')}</button><button class="btn ghost sm" data-b="import">${icon('folder-open')}${t('Restore')}</button></div></div>
     </div>
     <input type="file" id="restoreIn" accept=".justvocal,application/octet-stream" hidden>`, (s) => {
     s.addEventListener('click', async (e) => {
@@ -650,34 +666,41 @@ async function openSettings() {
       }
       const b = e.target.closest('[data-b]');
       if (b && b.dataset.b === 'export') {
-        toast('Preparing your backup…');
+        toast(t('Preparing your backup…'));
         const blob = await store.exportBackup();
         downloadBlob(blob, `JustVocal backup ${new Date().toISOString().slice(0, 10)}.justvocal`);
       }
       if (b && b.dataset.b === 'import') $('#restoreIn', s).click();
     });
     $('#langSel', s).onchange = async (e) => { state.settings.lang = e.target.value; await store.setSetting('lang', e.target.value); };
+    $('#uiSel', s).onchange = async (e) => {
+      await store.setSetting('uiLang', e.target.value);
+      setLang(e.target.value); applyStatic(); renderList(); renderJobs();
+      if (state.playing) renderPlayer(state.playing.kind === 'video' && !state.playing.clean && !state.playing.conv);
+      openSettings();
+    };
     $('#restoreIn', s).onchange = async (e) => {
       const f = e.target.files[0];
       if (!f) return;
-      try { const n = await store.importBackup(f); await refresh(); toast(`Restored ${n} file${n === 1 ? '' : 's'}.`); closeModal(); } catch (err) { toast(err.message); }
+      try { const n = await store.importBackup(f); await refresh(); toast(t('restoredN', { n })); closeModal(); } catch (err) { toast(err.message); }
     };
   });
 }
 
 function openAbout() {
-  openModal(`<h3>How JustVocal works</h3>
-    <p>Everything happens on your own phone or computer. Your files are never uploaded. The AI tools download once, then work offline.</p>
-    <div class="ev"><b>1. Music lock.</b> A sound detector listens for instruments. Files with music are locked until cleaned. ${NOTICES.music.ev}</div>
-    <div class="ev"><b>2. Voice only.</b> The music remover keeps the voice and removes everything else. Voice-only nasheeds are allowed when their words are clean.</div>
-    <div class="ev"><b>3. Words.</b> Bad words get a soft beep. Songs about zina, violence, intoxicants or mocking religion are blocked. ${NOTICES.swear.ev} ${NOTICES.lyrics.ev}</div>
-    <div class="ev"><b>4. Women's voices.</b> Songs that are likely sung by a woman show a kind reminder first, and you choose. Talks and lessons by women play with a gentle note. ${NOTICES['female-singing'].ev}</div>
-    <p style="font-size:14px">Honest limits: detection is a careful guess and can miss things. Built with free, open tools: ONNX Runtime (MIT), the CED sound model (Apache-2.0), an MDX-Net voice model, Whisper (MIT) through Transformers.js (Apache-2.0), lamejs (LGPL), Inter (OFL), Lucide (ISC).</p>`);
+  const N = notices(), A = N.about;
+  const ev = [N.music.ev, '', `${N.swear.ev} ${N.lyrics.ev}`, N['female-singing'].ev];
+  openModal(`<h3>${t('How JustVocal works')}</h3>
+    <p>${A[0]}</p>
+    ${A.slice(1, 5).map((x, i) => `<div class="ev">${x} ${ev[i]}</div>`).join('')}
+    <p style="font-size:14px">${A[5]}</p>
+    <p style="font-size:13px" dir="ltr">ONNX Runtime (MIT) · CED (Apache-2.0) · MDX-Net · Whisper (MIT) · Transformers.js (Apache-2.0) · Mediabunny (MPL-2.0) · FFmpeg.wasm (GPL) · lamejs (LGPL) · Inter, IBM Plex Sans Arabic (OFL) · Lucide (ISC)</p>`);
 }
 
 // ---------------- link helper ----------------
 function linkGuide(url) {
   const box = $('#linkHelp');
+  url = /^https?:\/\//i.test(url) ? url : 'https://' + url;
   let key = null;
   if (/youtu\.?be/i.test(url)) key = 'youtube';
   else if (/spotify|music\.apple|deezer|tidal|anghami/i.test(url)) key = 'spotify';
@@ -687,13 +710,13 @@ function linkGuide(url) {
   else if (/twitter|x\.com|snapchat/i.test(url)) key = 'x';
   else if (/whatsapp|t\.me|telegram/i.test(url)) key = 'messaging';
   if (key) {
-    const g = LINK_GUIDES[key];
-    box.innerHTML = `<b>${g.name} in 2 steps</b><ol>${g.steps.map((s) => `<li>${s}</li>`).join('')}</ol><div class="why">${g.why}</div>`;
+    const g = guide(key);
+    box.innerHTML = `<b>${esc(t('inTwoSteps', { name: g.name }))}</b><ol>${g.steps.map((s) => `<li>${s}</li>`).join('')}</ol><div class="why">${g.why}</div>`;
     box.hidden = false;
     return;
   }
   // A direct file link: try to fetch it (works only if that site allows it).
-  box.innerHTML = 'Trying to open the link…'; box.hidden = false;
+  box.textContent = t('Trying to open the link…'); box.hidden = false;
   fetch(url).then(async (r) => {
     if (!r.ok) throw new Error();
     const type = r.headers.get('content-type') || '';
@@ -703,7 +726,7 @@ function linkGuide(url) {
     box.hidden = true; $('#linkInput').value = '';
     await addFiles([new File([blob], name, { type: blob.type || type })]);
   }).catch(() => {
-    box.innerHTML = `<b>That site does not allow opening its files here.</b><ol><li>Download the file to your device.</li><li>Tap <b>Add audio or video</b> and choose it.</li></ol>`;
+    box.innerHTML = `<b>${t('linkBlocked')}</b><ol>${t('linkBlockedSteps')}</ol>`;
   });
 }
 $('#linkForm').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#linkInput').value.trim(); if (v) linkGuide(v); });
@@ -744,6 +767,8 @@ async function takeShared() {
 }
 
 (async function init() {
+  setLang(await store.getSetting('uiLang', guessLang()));
+  applyStatic();
   await loadSettings();
   await refresh();
   // Resume anything left unfinished (for example the tab was closed mid-check).

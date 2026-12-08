@@ -1,7 +1,10 @@
 // JustVocal — what happens to each file: check, clean, check words, save.
+// Everything streams in parts of about 29 seconds, so there is no limit on length or size
+// other than the free space on the device.
 import * as store from './store.js';
 import * as engine from './engine.js';
-import { decodeFile, to16kMono, peaks, encodeMp3, spliceRanges } from './audio.js';
+import { encodeMp3, Mp3Stream, spliceRanges } from './audio.js';
+import { openMedia, to16k } from './media.js';
 import { summarize } from './analyze.js';
 import { findSwears, lyricsCheck, applyBeeps } from './filters.js';
 
@@ -9,19 +12,20 @@ const params = new URLSearchParams(location.search);
 // Word reader model. The "_timestamped" build gives each word's exact time.
 export const ASR_MODEL = params.get('asr') || 'onnx-community/whisper-base_timestamped';
 const ASR_LOCAL = params.has('asr');
-export const AUTO_WORDS_MAX_SEC = 20 * 60;
+export const AUTO_WORDS_MAX_SEC = 60 * 60;
+const PART = 29; // seconds per part (Whisper reads up to 30 s at a time)
+const SR = 44100;
 
-export const LANGS = [['en', 'English'], ['ar', 'العربية'], ['ur', 'اردو'], ['fr', 'Français'], ['tr', 'Türkçe'], ['ms', 'Melayu'],
+export const LANGS = [['auto', 'Automatic'], ['en', 'English'], ['ar', 'العربية'], ['ur', 'اردو'], ['fr', 'Français'], ['tr', 'Türkçe'], ['ms', 'Melayu'],
   ['id', 'Indonesia'], ['bn', 'বাংলা'], ['so', 'Soomaali'], ['fa', 'فارسی'], ['hi', 'हिन्दी'], ['es', 'Español'], ['de', 'Deutsch']];
-export function defaultLang() {
-  const l = (navigator.language || 'en').slice(0, 2).toLowerCase();
-  return LANGS.some(([c]) => c === l) ? l : 'en';
-}
+export const defaultLang = () => 'auto';
+
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const PEAKS = 600;
 
 export async function addFile(file) {
   const id = uid();
-  const kind = (file.type || '').startsWith('video') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name) ? 'video' : 'audio';
+  const kind = (file.type || '').startsWith('video') || /\.(mp4|mov|webm|mkv|m4v|avi|flv|3gp|wmv|mpg|mpeg|ts)$/i.test(file.name) ? 'video' : 'audio';
   const key = 'o-' + id;
   await store.saveBlob(key, file);
   const item = {
@@ -33,170 +37,259 @@ export async function addFile(file) {
   return item;
 }
 
-function decisionFor(sum) {
-  if (sum.hasMusic) return { status: 'needs', reason: 'music' };
-  return { status: 'clean', reason: null };
+// Opens the item's file. If the browser could not read it, FFmpeg converts it once
+// and the converted copy is kept so later steps (and playback) are fast.
+async function open(item, on) {
+  const key = item.conv || item.orig;
+  const blob = await store.loadBlob(key);
+  const media = await openMedia(blob, { onConvert: (p) => on({ stage: 'Converting the file (first time only)', p }) });
+  if (media.via === 'ffmpeg' && media.converted) {
+    const ck = 'v-' + item.id;
+    await store.saveBlob(ck, media.converted);
+    await store.patchItem(item.id, { conv: ck, convType: media.converted.type });
+  }
+  return media;
 }
+
+function peakAdd(pk, duration, start, L, R) {
+  const per = Math.max(1, (duration * SR) / PEAKS);
+  for (let i = 0; i < L.length; i += 4) {
+    const b = Math.min(PEAKS - 1, Math.floor((start * SR + i) / per));
+    const v = Math.max(Math.abs(L[i]), Math.abs(R[i]));
+    if (v > pk[b]) pk[b] = v;
+  }
+}
+const normPeaks = (pk) => { let m = 0; for (const v of pk) if (v > m) m = v; m = m || 1; return Array.from(pk, (v) => Math.round((v / m) * 1000) / 1000); };
+
+// Collects detector results from all parts.
+class TagAcc {
+  constructor() { this.rows = []; this.times = []; this.hop = 2; this.win = 4; }
+  add(t, offset) {
+    for (let w = 0; w < t.windows; w++) { this.rows.push(t.probs.slice(w * 527, (w + 1) * 527)); this.times.push(offset + w * t.hop); }
+  }
+  summary() {
+    const probs = new Float32Array(Math.max(1, this.rows.length) * 527);
+    this.rows.forEach((r, i) => probs.set(r, i * 527));
+    return summarize({ probs, windows: Math.max(1, this.rows.length), hop: this.hop, win: this.win, times: this.times });
+  }
+}
+
+const dl = (on) => (m) => { if (m.type === 'download') on({ stage: m.p >= 1 ? 'Starting' : `Getting ready (${m.what}, first time only)`, p: m.p, download: true }); };
 
 // Step 1: look and listen. Fast: no music removal here.
 export async function check(id, on = () => {}) {
   const item = await store.getItem(id);
   on({ stage: 'Opening file', p: 0 });
-  const blob = await store.loadBlob(item.orig);
-  let a;
-  try { a = await decodeFile(blob); } catch {
+  let media;
+  try { media = await open(item, on); } catch {
     return store.patchItem(id, { status: 'error', reason: 'decode' });
   }
-  const mono = await to16kMono(a.left, a.right, a.sampleRate);
-  on({ stage: 'Listening for music', p: 0.1 });
-  const t = await engine.run('tag', { audio: mono }, (m) => {
-    if (m.type === 'progress') on({ stage: 'Listening for music', p: 0.1 + 0.9 * m.p });
-    if (m.type === 'download') on({ stage: `Getting ready (${m.what}, first time only)`, p: m.p, download: true });
-  }, [mono.buffer]);
-  const sum = summarize(t);
-  const d = decisionFor(sum);
+  const dur = media.duration;
+  const pk = new Float32Array(PEAKS);
+  const acc = new TagAcc();
+  for await (const c of media.chunks(PART)) {
+    peakAdd(pk, dur, c.start, c.left, c.right);
+    const mono = await to16k(c.left, c.right);
+    const t = await engine.run('tag', { audio: mono }, dl(on), [mono.buffer]);
+    acc.add(t, c.start);
+    on({ stage: 'Listening for music', p: Math.min(1, (c.start + c.left.length / SR) / dur) });
+  }
+  const sum = acc.summary();
   return store.patchItem(id, {
-    duration: a.duration, peaks: peaks(a.left, a.right), analysis: sum,
-    status: d.status, reason: d.reason,
+    duration: dur, peaks: normPeaks(pk), analysis: sum,
+    status: sum.hasMusic ? 'needs' : 'clean', reason: sum.hasMusic ? 'music' : null,
     notice: { femaleSpeech: sum.femaleSpeech && !sum.isSong },
     flags: { femaleSinging: !!(sum.isSong && sum.femaleSinging) },
   });
 }
 
-// Step 2: remove music (only where music was heard), then check the voice.
+async function wordsFor(mono, offset, lang, on) {
+  try {
+    return await engine.run('transcribe', { audio: mono, model: ASR_MODEL, local: ASR_LOCAL, lang, offset }, (m) => {
+      if (m.type === 'download') on({ stage: m.p >= 1 ? 'Starting the word checker' : 'Getting ready (Word checker, first time only)', p: m.p, download: true });
+    }, [mono.buffer]);
+  } catch (e) { return { error: String(e.message || e) }; }
+}
+
+// The shared streaming pass. sep: remove music where it was heard. words: read and beep.
+async function pass(id, on, { sep = false, extra = false, words = true } = {}) {
+  const item = await store.getItem(id);
+  const media = await open(item, on);
+  const dur = media.duration;
+  let ranges = (item.analysis && item.analysis.musicRanges) || [[0, dur]];
+  const covered = ranges.reduce((s, [x, y]) => s + (Math.min(y, dur) - x), 0);
+  if (covered > dur * 0.6 || extra) ranges = [[0, dur + 1]];
+  const beepMode = await store.getSetting('beepMode', 'beep');
+  const extraWords = await store.getSetting('extraWords', []);
+  const lang = await store.getSetting('lang', 'auto');
+  const kbps = await store.getSetting('mp3kbps', 192);
+  const isSongBefore = !!(item.analysis && item.analysis.isSong);
+  const mp3 = new Mp3Stream(SR, kbps);
+  const pk = new Float32Array(PEAKS);
+  const acc = new TagAcc();
+  let text = '', beeped = 0, wordErr = null, wordLevel = true;
+  const langs = {};
+  const t0 = performance.now();
+  let sepSec = 0;
+  const CTX = Math.round(1.0 * SR);
+
+  // Look one part ahead so the music remover always has real sound on both sides.
+  const it = media.chunks(PART)[Symbol.asyncIterator]();
+  let cur = (await it.next()).value, prevTail = null;
+  try {
+    while (cur) {
+      const nx = await it.next();
+      const next = nx.done ? null : nx.value;
+      let L = cur.left, R = cur.right;
+      const a = cur.start, b = cur.start + L.length / SR;
+      const hit = sep ? ranges.filter(([x, y]) => y > a && x < b) : [];
+      if (hit.length) {
+        const pre = prevTail ? prevTail[0].length : 0;
+        const post = next ? Math.min(CTX, next.left.length) : 0;
+        const n = pre + L.length + post;
+        const segL = new Float32Array(n), segR = new Float32Array(n);
+        if (pre) { segL.set(prevTail[0]); segR.set(prevTail[1]); }
+        segL.set(L, pre); segR.set(R, pre);
+        if (post) { segL.set(next.left.subarray(0, post), pre + L.length); segR.set(next.right.subarray(0, post), pre + L.length); }
+        const r = await engine.run('separate', { left: segL, right: segR, extra }, (m) => {
+          dl(on)(m);
+          if (m.type === 'progress') {
+            const done = Math.min(1, (a + (b - a) * m.p) / dur);
+            const el = (performance.now() - t0) / 1000;
+            on({ stage: 'Removing music', p: done, eta: done > 0.02 ? (el / done) * (1 - done) : null });
+          }
+        }, [segL.buffer, segR.buffer]);
+        const vL = r.left.subarray(pre, pre + L.length), vR = r.right.subarray(pre, pre + L.length);
+        const local = hit.map(([x, y]) => [Math.max(0, x - a), Math.min(b - a, y - a)]);
+        if (local.length === 1 && local[0][0] <= 0 && local[0][1] >= b - a) { L = new Float32Array(vL); R = new Float32Array(vR); }
+        else { L = spliceRanges(L, vL, local, SR); R = spliceRanges(R, vR, local, SR); }
+        sepSec += b - a;
+      }
+      prevTail = [cur.left.slice(Math.max(0, cur.left.length - CTX)), cur.right.slice(Math.max(0, cur.right.length - CTX))];
+
+      // Detector on the result (gender, music left over), and the words.
+      const mono = await to16k(L, R);
+      const monoW = words ? new Float32Array(mono) : null;
+      if (sep) acc.add(await engine.run('tag', { audio: mono }, dl(on), [mono.buffer]), a);
+      if (words) {
+        on({ stage: 'Checking words', p: Math.min(1, b / dur) });
+        const w = await wordsFor(monoW, a, lang, on);
+        if (w.error) { wordErr = w.error; words = false; }
+        else {
+          text += (text ? ' ' : '') + w.text;
+          if (!w.wordLevel) wordLevel = false;
+          if (w.lang) langs[w.lang] = (langs[w.lang] || 0) + 1;
+          const hits = findSwears(w.chunks, extraWords, { song: isSongBefore }).map((h) => ({ start: h.start - a, end: h.end - a, text: h.text }));
+          if (hits.length) { applyBeeps([L, R], SR, hits, beepMode); beeped += hits.length; }
+        }
+      }
+      peakAdd(pk, dur, a, L, R);
+      await mp3.push(L, R);
+      on({ stage: sep ? 'Removing music' : 'Checking words', p: Math.min(1, b / dur) });
+      cur = next;
+    }
+    on({ stage: 'Saving', p: 1 });
+    const blob = await mp3.end();
+    const sum = sep ? acc.summary() : null;
+    const isSong = isSongBefore || !!(sum && sum.isSong);
+    const lc = text ? lyricsCheck(text, isSong) : { blocked: false, topics: {}, score: 0 };
+    const wordsInfo = wordErr
+      ? { checked: false, error: wordErr }
+      : words || text ? { checked: true, wordLevel, beeped, topics: lc.topics, score: lc.score, langs, text: text.slice(0, 4000) } : item.words || null;
+    return { blob, sum, lc, wordsInfo, isSong, speed: sepSec ? sepSec / ((performance.now() - t0) / 1000) : null, duration: dur, peaks: normPeaks(pk) };
+  } catch (e) {
+    mp3.abort();
+    throw e;
+  }
+}
+
+// Step 2: remove music (only where music was heard), then check the voice and words.
 export async function clean(id, on = () => {}, { extra = false } = {}) {
-  let item = await store.getItem(id);
+  const item = await store.getItem(id);
   await store.patchItem(id, { status: 'cleaning' });
   try {
-    on({ stage: 'Opening file', p: 0 });
-    const a = await decodeFile(await store.loadBlob(item.orig));
-    const sr = a.sampleRate, n = a.left.length;
-    let ranges = (item.analysis && item.analysis.musicRanges) || [[0, a.duration]];
-    const covered = ranges.reduce((s, [x, y]) => s + (Math.min(y, a.duration) - x), 0);
-    if (covered > a.duration * 0.6 || extra) ranges = [[0, a.duration]];
-    let L = a.left, R = a.right;
-    const totalSec = ranges.reduce((s, [x, y]) => s + (Math.min(y, a.duration) - x), 0);
-    let doneSec = 0;
-    const t0 = performance.now();
-    for (const [x, y] of ranges) {
-      const s0 = Math.floor(x * sr), s1 = Math.min(n, Math.ceil(y * sr));
-      const segL = a.left.slice(s0, s1), segR = a.right.slice(s0, s1);
-      const segSec = (s1 - s0) / sr;
-      const r = await engine.run('separate', { left: segL, right: segR, extra }, (m) => {
-        if (m.type === 'download') on({ stage: m.p >= 1 ? 'Starting the music remover' : `Getting ready (${m.what}, first time only)`, p: m.p, download: true });
-        if (m.type === 'progress') {
-          const done = (doneSec + segSec * m.p) / totalSec;
-          const el = (performance.now() - t0) / 1000;
-          on({ stage: 'Removing music', p: done, eta: done > 0.02 ? (el / done) * (1 - done) : null, ep: m.ep });
-        }
-      }, [segL.buffer, segR.buffer]);
-      if (ranges.length === 1 && s0 === 0 && s1 === n) { L = r.left; R = r.right; }
-      else {
-        L = spliceRanges(L, r.left, [[s0 / sr, s1 / sr]], sr);
-        R = spliceRanges(R, r.right, [[s0 / sr, s1 / sr]], sr);
-      }
-      doneSec += segSec;
-    }
-    const speed = totalSec / ((performance.now() - t0) / 1000);
-
-    // Re-check the result: any music left? Is the singer likely a woman?
-    on({ stage: 'Checking the voice', p: 0 });
-    const mono = await to16kMono(L, R, sr);
-    const monoCopy = new Float32Array(mono);
-    const t = await engine.run('tag', { audio: mono }, (m) => m.type === 'progress' && on({ stage: 'Checking the voice', p: m.p }), [mono.buffer]);
-    const sum = summarize(t);
-    const residual = sum.musicFrac > 0.15;
-    // A woman singing is not blocked: the listener sees a gentle reminder and chooses.
-    const femaleSinging = !!((sum.isSong || (item.analysis && item.analysis.isSong)) && sum.femaleSinging && item.voiceOverride !== 'not-female');
-
-    // Words: lyrics topic check (songs) and swear-word beeps.
-    const words = await wordsPass(id, monoCopy, (item.analysis && item.analysis.isSong) || sum.isSong, on);
-    if (words.blocked) {
-      await store.patchItem(id, { status: 'blocked', reason: 'lyrics', words: words.info });
+    const autoWords = await store.getSetting('autoWords', true);
+    const r = await pass(id, on, { sep: true, extra, words: autoWords || !!(item.analysis && item.analysis.isSong) });
+    if (r.lc.blocked) {
+      await store.patchItem(id, { status: 'blocked', reason: 'lyrics', words: r.wordsInfo });
       return { blocked: true };
     }
-    const mode = await store.getSetting('beepMode', 'beep');
-    if (words.hits.length) applyBeeps([L, R], sr, words.hits, mode);
-
-    on({ stage: 'Saving', p: 0 });
-    const kbps = await store.getSetting('mp3kbps', 192);
-    const mp3 = await encodeMp3(L, R, sr, kbps, (p) => on({ stage: 'Saving', p }));
+    // A woman singing is not blocked: the listener sees a gentle reminder and chooses.
+    const femaleSinging = !!(r.isSong && r.sum && r.sum.femaleSinging && item.voiceOverride !== 'not-female');
     const key = 'c-' + id;
-    await store.saveBlob(key, mp3);
-    item = await store.patchItem(id, {
+    await store.saveBlob(key, r.blob);
+    const residual = !!(r.sum && r.sum.musicFrac > 0.15);
+    const it = await store.patchItem(id, {
       status: 'clean', reason: null, clean: key, cleanType: 'audio/mpeg', cleaned: true,
-      peaks: peaks(L, R), analysisAfter: sum, residual, extra, words: words.info,
-      speed: Math.round(speed * 100) / 100,
-      notice: { femaleSpeech: sum.femaleSpeech && !sum.isSong },
-      flags: { femaleSinging }, flagAck: false,
+      peaks: r.peaks, analysisAfter: r.sum, residual, extra, words: r.wordsInfo,
+      speed: r.speed ? Math.round(r.speed * 100) / 100 : null,
+      notice: { femaleSpeech: !!(r.sum && r.sum.femaleSpeech && !r.isSong) },
+      flags: { femaleSinging }, flagAck: false, error: null,
     });
-    return { item, residual };
+    return { item: it, residual };
   } catch (e) {
     await store.patchItem(id, { status: 'needs', error: String(e.message || e) });
     throw e;
   }
 }
 
-async function wordsPass(id, mono16k, isSong, on) {
-  const extra = await store.getSetting('extraWords', []);
-  const lang = await store.getSetting('lang', defaultLang());
-  let res;
-  try {
-    res = await engine.run('transcribe', { audio: mono16k, model: ASR_MODEL, local: ASR_LOCAL, lang }, (m) => {
-      if (m.type === 'download') on({ stage: 'Getting ready (Word checker, first time only)', p: m.p, download: true });
-      if (m.type === 'progress') on({ stage: 'Checking words', p: m.p });
-    }, [mono16k.buffer]);
-  } catch (e) {
-    // Never lose the cleaned audio because the word checker could not load (e.g. offline first time).
-    return { blocked: false, hits: [], info: { checked: false, error: String(e.message || e) } };
-  }
-  const hits = findSwears(res.chunks, extra, { song: !!isSong });
-  const lc = lyricsCheck(res.text, isSong);
-  return {
-    blocked: lc.blocked, hits,
-    info: { checked: true, wordLevel: res.wordLevel, beeped: hits.length, topics: lc.topics, score: lc.score, text: res.text.slice(0, 4000) },
-  };
-}
-
 // Word check for files that had no music (lectures, nasheeds). Runs in the background.
 export async function checkWords(id, on = () => {}) {
   const item = await store.getItem(id);
-  const a = await decodeFile(await store.loadBlob(item.orig));
-  const mono = await to16kMono(a.left, a.right, a.sampleRate);
-  const isSong = item.analysis && item.analysis.isSong;
-  const w = await wordsPass(id, mono, isSong, on);
-  if (w.blocked) return store.patchItem(id, { status: 'blocked', reason: 'lyrics', words: w.info });
-  if (!w.hits.length) return store.patchItem(id, { words: w.info });
-  const mode = await store.getSetting('beepMode', 'beep');
-  applyBeeps([a.left, a.right], a.sampleRate, w.hits, mode);
-  on({ stage: 'Saving', p: 0 });
-  const kbps = await store.getSetting('mp3kbps', 192);
-  const mp3 = await encodeMp3(a.left, a.right, a.sampleRate, kbps, (p) => on({ stage: 'Saving', p }));
+  const r = await pass(id, on, { sep: false, words: true });
+  if (r.lc.blocked) return store.patchItem(id, { status: 'blocked', reason: 'lyrics', words: r.wordsInfo });
+  if (!r.wordsInfo || !r.wordsInfo.beeped) return store.patchItem(id, { words: r.wordsInfo });
   const key = 'c-' + id;
-  await store.saveBlob(key, mp3);
-  return store.patchItem(id, { clean: key, cleanType: 'audio/mpeg', words: w.info });
+  await store.saveBlob(key, r.blob);
+  return store.patchItem(id, { clean: key, cleanType: 'audio/mpeg', words: r.wordsInfo, peaks: r.peaks || item.peaks });
+}
+
+// MP3 of any item (streaming), for "Download as MP3".
+export async function toMp3(id, on = () => {}) {
+  const item = await store.getItem(id);
+  if (item.clean) return store.loadBlob(item.clean, 'audio/mpeg');
+  const media = await open(item, on);
+  const mp3 = new Mp3Stream(SR, await store.getSetting('mp3kbps', 192));
+  for await (const c of media.chunks(PART)) { await mp3.push(c.left, c.right); on({ stage: 'Converting to MP3', p: (c.start + c.left.length / SR) / media.duration }); }
+  return mp3.end();
 }
 
 // Trim: saves the chosen part as a new library item (MP3).
 export async function trim(id, startSec, endSec, on = () => {}) {
   const item = await store.getItem(id);
-  const blob = await store.loadBlob(item.clean || item.orig);
-  const a = await decodeFile(blob);
-  const s0 = Math.floor(startSec * a.sampleRate), s1 = Math.min(a.left.length, Math.ceil(endSec * a.sampleRate));
-  const L = a.left.slice(s0, s1), R = a.right.slice(s0, s1);
-  const fade = Math.min(Math.round(0.01 * a.sampleRate), L.length >> 1);
-  for (let i = 0; i < fade; i++) { const k = i / fade; L[i] *= k; R[i] *= k; L[L.length - 1 - i] *= k; R[R.length - 1 - i] *= k; }
-  const pk = peaks(L, R);
-  const kbps = await store.getSetting('mp3kbps', 192);
-  const mp3 = await encodeMp3(L, R, a.sampleRate, kbps, (p) => on({ stage: 'Saving', p }));
+  const blob = await store.loadBlob(item.clean || item.conv || item.orig);
+  const media = await openMedia(blob);
+  const mp3 = new Mp3Stream(SR, await store.getSetting('mp3kbps', 192));
+  const fade = Math.round(0.01 * SR);
+  const total = Math.round((endSec - startSec) * SR);
+  const pk = new Float32Array(PEAKS);
+  let written = 0;
+  for await (const c of media.chunks(PART)) {
+    const a = c.start, b = a + c.left.length / SR;
+    if (b <= startSec) continue;
+    if (a >= endSec) break;
+    const s0 = Math.max(0, Math.round((startSec - a) * SR)), s1 = Math.min(c.left.length, Math.round((endSec - a) * SR));
+    const L = c.left.slice(s0, s1), R = c.right.slice(s0, s1);
+    for (let i = 0; i < L.length; i++) {
+      const g = written + i, k = Math.min(1, g / fade, (total - 1 - g) / fade);
+      if (k < 1) { L[i] *= Math.max(0, k); R[i] *= Math.max(0, k); }
+    }
+    peakAdd(pk, endSec - startSec, written / SR, L, R);
+    written += L.length;
+    await mp3.push(L, R);
+    on({ stage: 'Saving', p: written / total });
+  }
+  const out = await mp3.end();
   const nid = uid();
-  await store.saveBlob('o-' + nid, mp3);
+  await store.saveBlob('o-' + nid, out);
   const copy = {
     id: nid, name: item.name + ' (trimmed)', fileName: item.name + '.mp3', type: 'audio/mpeg', kind: 'audio',
-    size: mp3.size, added: Date.now(), status: 'clean', orig: 'o-' + nid, clean: null, position: 0,
-    duration: (s1 - s0) / a.sampleRate, peaks: pk, analysis: item.analysis, words: item.words,
+    size: out.size, added: Date.now(), status: 'clean', orig: 'o-' + nid, clean: null, position: 0,
+    duration: written / SR, peaks: normPeaks(pk), analysis: item.analysis, words: item.words,
     cleaned: item.cleaned, notice: item.notice, flags: item.flags, flagAck: item.flagAck, from: id,
   };
   await store.putItem(copy);
   return copy;
 }
+
+export { encodeMp3 };

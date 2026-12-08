@@ -24,21 +24,21 @@
 
 <main id="main">
   <section class="hero">
-    <h1>Keep the voice.<br><span class="soft">Leave the music.</span></h1>
-    <p class="lede">Add a song, lecture or video. JustVocal checks it, removes any music, and keeps it on your device. Nothing is uploaded.</p>
+    <h1><span data-i18n="Keep the voice.">Keep the voice.</span><br><span class="soft" data-i18n="Leave the music.">Leave the music.</span></h1>
+    <p class="lede" data-i18n="lede">Add a song, lecture or video. JustVocal checks it, removes any music, and keeps it on your device. Nothing is uploaded.</p>
   </section>
 
   <section class="add" id="drop">
-    <input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.m4a,.wav,.ogg,.opus,.flac,.aac,.mp4,.mov,.webm" multiple hidden>
+    <input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,.wma,.amr,.aiff,.aif,.caf,.ac3,.mp4,.m4v,.mov,.webm,.mkv,.avi,.flv,.3gp,.3g2,.wmv,.mpg,.mpeg,.ts,.mts" multiple hidden>
     <button class="drop" id="pick">
       <span class="drop-icon" id="dropIcon"></span>
-      <span class="drop-title">Add audio or video</span>
-      <span class="drop-sub">Tap to choose, or drop files here · MP3, M4A, WAV, MP4, MOV, WebM</span>
+      <span class="drop-title" data-i18n="Add audio or video">Add audio or video</span>
+      <span class="drop-sub" data-i18n="dropSub">Tap to choose, or drop files here · any audio or video, any length</span>
     </button>
     <form class="link-row" id="linkForm" autocomplete="off">
       <span class="link-ic" id="linkIc"></span>
-      <input id="linkInput" type="url" inputmode="url" placeholder="Or paste a link (TikTok, YouTube, a .mp3…)" aria-label="Paste a link">
-      <button class="btn ghost sm" type="submit">Go</button>
+      <input id="linkInput" type="url" inputmode="url" data-i18n-ph="linkPh" placeholder="Or paste a link (TikTok, YouTube, a .mp3…)" aria-label="Paste a link">
+      <button class="btn ghost sm" type="submit" data-i18n="Go">Go</button>
     </form>
     <div class="link-help" id="linkHelp" hidden></div>
   </section>
@@ -47,18 +47,18 @@
 
   <section class="lib">
     <div class="lib-head">
-      <h2>Your library <span class="count" id="count"></span></h2>
-      <label class="search"><span id="searchIc"></span><input id="search" type="search" placeholder="Search" aria-label="Search library"></label>
+      <h2><span data-i18n="Your library">Your library</span> <span class="count" id="count"></span></h2>
+      <label class="search"><span id="searchIc"></span><input id="search" type="search" data-i18n-ph="Search" placeholder="Search" aria-label="Search library"></label>
     </div>
     <ul class="list" id="list"></ul>
     <div class="empty" id="empty" hidden>
       <svg viewBox="0 0 120 40" aria-hidden="true" class="empty-wave"><g fill="var(--line-strong)"><circle cx="10" cy="20" r="2"/><circle cx="22" cy="20" r="2"/><rect x="33" y="12" width="4" height="16" rx="2"/><rect x="43" y="6" width="4" height="28" rx="2" fill="var(--accent)"/><rect x="53" y="10" width="4" height="20" rx="2" fill="var(--accent)"/><rect x="63" y="4" width="4" height="32" rx="2" fill="var(--accent)"/><rect x="73" y="12" width="4" height="16" rx="2"/><circle cx="88" cy="20" r="2"/><circle cx="100" cy="20" r="2"/><circle cx="112" cy="20" r="2"/></g></svg>
-      <p><b>Your library is empty.</b><br>Files you add stay on this device only.</p>
+      <p><b data-i18n="emptyTitle">Your library is empty.</b><br><span data-i18n="emptySub">Files you add stay on this device only.</span></p>
     </div>
   </section>
 
   <footer class="foot">
-    <p>Free forever. Runs fully on your device. <button class="linkish" id="openAbout">How it works and the evidence</button></p>
+    <p><span data-i18n="footer">Free forever. Runs fully on your device.</span> <button class="linkish" id="openAbout" data-i18n="How it works and the evidence">How it works and the evidence</button></p>
   </footer>
 </main>
 

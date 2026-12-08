@@ -71,13 +71,32 @@ export function encodeMp3(left, right, sampleRate, kbps = 192, onProgress) {
     const w = new Worker(new URL('./mp3.worker.js', import.meta.url), { type: 'module' });
     w.onmessage = (e) => {
       if (e.data.type === 'progress') onProgress && onProgress(e.data.p);
-      else if (e.data.type === 'done') { w.terminate(); resolve(new Blob(e.data.parts, { type: 'audio/mpeg' })); }
+      else if (e.data.type === 'done') { w.terminate(); resolve(e.data.blob); }
       else if (e.data.type === 'error') { w.terminate(); reject(new Error(e.data.message)); }
     };
     w.onerror = (e) => { w.terminate(); reject(new Error(e.message || 'MP3 encoder failed')); };
     const l = new Float32Array(left), r = new Float32Array(right);
     w.postMessage({ left: l, right: r, sampleRate, kbps }, [l.buffer, r.buffer]);
   });
+}
+
+// Streaming MP3: push blocks as they are ready; nothing waits in memory but the MP3 bytes.
+export class Mp3Stream {
+  constructor(sampleRate, kbps = 192) {
+    this.w = new Worker(new URL('./mp3.worker.js', import.meta.url), { type: 'module' });
+    this.q = [];
+    this.w.onmessage = (e) => { const r = this.q.shift(); if (!r) return; e.data.type === 'error' ? r[1](new Error(e.data.message)) : r[0](e.data); };
+    this.w.onerror = (e) => { for (const r of this.q) r[1](new Error(e.message || 'MP3 encoder failed')); this.q = []; };
+    this.ready = this._send({ op: 'init', sampleRate, kbps });
+  }
+  _send(msg, transfer = []) { return new Promise((res, rej) => { this.q.push([res, rej]); this.w.postMessage(msg, transfer); }); }
+  async push(left, right) {
+    await this.ready;
+    const l = new Float32Array(left), r = new Float32Array(right);
+    return this._send({ op: 'push', left: l, right: r }, [l.buffer, r.buffer]);
+  }
+  async end() { await this.ready; const d = await this._send({ op: 'end' }); this.w.terminate(); return d.blob; }
+  abort() { this.w.terminate(); }
 }
 
 // Mixes the voice back over the original only where no music was found

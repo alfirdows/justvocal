@@ -149,33 +149,39 @@ async function getAsr(id, model, local) {
   return asr;
 }
 
-async function transcribe(id, { audio, model, local, lang, words = true }) {
+// Finds the spoken language of one part (up to 30 s) from Whisper's own language guess.
+let T = null;
+async function detectLang(p, audio) {
+  try {
+    const gc = p.model.generation_config;
+    if (!gc.is_multilingual || !gc.lang_to_id) return null;
+    const { input_features } = await p.processor(audio);
+    const out = await p.model({ input_features, decoder_input_ids: new T.Tensor('int64', BigInt64Array.from([BigInt(gc.decoder_start_token_id)]), [1, 1]) });
+    const lg = out.logits.data, V = out.logits.dims.at(-1), off = lg.length - V;
+    let best = null, bv = -Infinity;
+    for (const [k, id] of Object.entries(gc.lang_to_id)) if (lg[off + id] > bv) { bv = lg[off + id]; best = k; }
+    return best ? best.replace(/[<|>]/g, '') : null;
+  } catch { return null; }
+}
+
+// One part (up to 30 s, 16 kHz mono). lang: a code, or 'auto' to detect it.
+async function transcribe(id, { audio, model, local, lang = 'auto', offset = 0 }) {
   const p = await getAsr(id, model, local);
-  // Long files go through in 30-second windows, so we report progress per window.
-  const W = 30 * 16000;
-  const out = [];
-  let text = '';
-  const parts = Math.max(1, Math.ceil(audio.length / W));
-  for (let k = 0; k < parts; k++) {
-    const seg = audio.subarray(k * W, Math.min(audio.length, (k + 1) * W));
-    if (seg.length < 1600) continue;
-    let r;
-    const opts = () => ({ return_timestamps: words ? 'word' : true, ...(lang ? { language: lang, task: 'transcribe' } : {}) });
-    try {
-      r = await p(seg, opts());
-    } catch (e) {
-      if (lang && /Cannot specify/.test(e.message)) { lang = null; r = await p(seg, opts()); }
-      else if (words) { words = false; r = await p(seg, opts()); } // phrase timing fallback
-      else throw e;
-    }
-    text += (text ? ' ' : '') + (r.text || '').trim();
-    for (const c of r.chunks || []) {
-      const [a, b] = c.timestamp || [0, 0];
-      out.push({ text: c.text, start: k * 30 + (a ?? 0), end: k * 30 + (b ?? (a ?? 0) + 0.5), word: words });
-    }
-    post(id, 'progress', { p: (k + 1) / parts });
+  if (!T) T = await import('../vendor/transformers/transformers.web.min.js');
+  let used = lang === 'auto' ? await detectLang(p, audio) : lang;
+  let words = true, r;
+  const opts = () => ({ return_timestamps: words ? 'word' : true, ...(used ? { language: used, task: 'transcribe' } : {}) });
+  try {
+    r = await p(audio, opts());
+  } catch (e) {
+    if (used && /Cannot specify/.test(e.message)) { used = null; r = await p(audio, opts()); }
+    else { words = false; r = await p(audio, opts()); } // phrase timing fallback
   }
-  return { text, chunks: out, wordLevel: words };
+  const chunks = (r.chunks || []).map((c) => {
+    const [a, b] = c.timestamp || [0, 0];
+    return { text: c.text, start: offset + (a ?? 0), end: offset + (b ?? (a ?? 0) + 0.5) };
+  });
+  return { text: (r.text || '').trim(), chunks, wordLevel: words, lang: used };
 }
 
 self.onmessage = async (e) => {
