@@ -16,10 +16,11 @@ export const NOTICES = {
     ev: `“And do not approach zina” (${q('17/32', 'Quran 17:32')}). The servants of the Most Merciful “do not witness falsehood, and when they pass by ill speech, they pass by with dignity” (${q('25/72', 'Quran 25:72')}).`,
   },
   'female-singing': {
-    title: 'Blocked: likely a woman singing',
-    body: 'Women are precious and honoured in Islam. Out of protection and dignity, singing by women is not played here.',
-    ev: `Allah commands kind and honourable treatment of women (${q('4/19', 'Quran 4:19')}) and made spouses a source of tranquillity, affection and mercy (${q('30/21', 'Quran 30:21')}). He told the noble women not to soften their speech, so that no one with a disease in his heart is tempted (${q('33/32', 'Quran 33:32')}).`,
-    note: 'Voice detection is a careful guess. Children and high male voices can be mistaken. If this is a man or a child, you can tell JustVocal below.',
+    title: 'A gentle reminder before you listen',
+    body: 'This song is most likely sung by a woman.',
+    ev: `Allah honours women and protects their dignity. He told the noble women not to soften their speech, so that no one with a disease in his heart is tempted (${q('33/32', 'Quran 33:32')}). The Prophet ﷺ taught that whoever keeps away from doubtful matters protects his religion and his honour, and that the heart is what makes the whole person sound (${h('bukhari:52', 'Sahih al-Bukhari 52')}). For this reason many scholars advise men not to listen to a woman's singing.`,
+    close: 'Leaving something for the sake of Allah is a beautiful choice for your heart. The choice is yours.',
+    note: 'Voice detection is a careful guess. Children and high male voices can be mistaken.',
   },
   swear: {
     ev: `“The believer is not one who reviles, curses, or is obscene or foul” (${h('tirmidhi:1977', "Jami' at-Tirmidhi 1977")}, graded hasan).`,

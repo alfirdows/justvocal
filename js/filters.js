@@ -19,6 +19,28 @@ const SWEAR = [
   'كس', 'كسمك', 'شرموط*', 'منيوك*', 'قحب*', 'زب', 'خول', 'عرص*', 'متناك*', 'sharmouta', 'sharmoota', 'kuss', 'manyak', 'ayre', 'ayri',
 ];
 
+// Extra words beeped in SONGS only (lectures often name these things to warn against them,
+// so lectures only get the swear list). Single words and short phrases.
+const SONG_BEEP = [
+  // shirk, blasphemy, the occult
+  'illuminati', 'baphomet', 'lucifer*', 'satan*', 'satanic', 'hail satan', '666', 'antichrist', 'devil worship*',
+  'sold my soul', 'sell my soul', 'my soul to the devil', 'god is dead', 'i am god', "i'm god", 'im god', 'i am a god', 'you are my god',
+  'goddess', 'my religion', 'worship you', 'i worship', 'pray to you', 'idol', 'idols', 'witch*', 'witchcraft', 'spell', 'spells',
+  'voodoo', 'hex', 'tarot', 'horoscope', 'zodiac', 'astrology', 'karma', 'reincarnat*', 'oh my god', 'omg', 'jesus christ', 'holy shit', 'god damn',
+  'son of god', 'trinity', 'heaven is a place', 'third eye', 'all seeing eye', 'pentagram',
+  // zina and indecency
+  'sex', 'sexy', 'naked', 'nude', 'stripper*', 'brothel*', 'orgasm*', 'horny', 'seduc*', 'lust*', 'booty', 'twerk*',
+  'make love', 'making love', 'in my bed', 'take it off', 'one night stand', 'kiss me', 'kissing', 'girlfriend', 'boyfriend', 'side chick', 'thot*',
+  // intoxicants and gambling
+  'weed', 'cocaine', 'heroin', 'molly', 'ecstasy', 'xanax', 'percocet*', 'lsd', 'stoned', 'blunt*', 'drunk', 'tipsy', 'hangover',
+  'liquor', 'whiskey', 'vodka', 'tequila', 'champagne', 'wine', 'beer', 'rum', 'henny', 'hennessy', 'casino', 'gamble', 'gambling', 'lottery',
+  // violence
+  'kill*', 'murder*', 'glock*', 'shoot him', 'shoot them', 'pull the trigger', 'slaughter*',
+  // Arabic
+  'زنا', 'سكس', 'عاهر*', 'خمر', 'خمره', 'نبيذ', 'ويسكي', 'سكران', 'سكرانه', 'مخدر*', 'حشيش', 'بوسني', 'بوسه', 'عشيقتي', 'عشيقي',
+  'الهي', 'معبودي', 'اعبدك', 'سحر', 'ساحر*', 'شيطان*', 'ابليس', 'ماسوني*', 'الماسونيه', 'قمار', 'كازينو', 'ابراج', 'برجك',
+];
+
 const TOPICS = {
   zina: ['sex', 'sexy', 'naked', 'nude', 'strip', 'stripper', 'brothel*', 'orgasm*', 'horny', 'seduc*', 'lust*', 'booty',
     'fornicat*', 'adulter*', 'one night stand', 'take it off', 'in my bed', 'make love', 'making love', 'body on me',
@@ -40,6 +62,15 @@ function norm(s) {
     .trim();
 }
 
+// Arabic words often carry joined prefixes (ال، و، ب، ف، ل): also test without them.
+const AR_PREFIX = /^(وال|فال|بال|كال|لل|ال|و|ف|ب|ل)(?=[\u0621-\u064A]{2,})/;
+function variants(t) {
+  const out = [t];
+  let x = t;
+  for (let i = 0; i < 2 && AR_PREFIX.test(x); i++) { x = x.replace(AR_PREFIX, ''); out.push(x); }
+  return out;
+}
+
 function matcher(list) {
   const single = [], phrases = [];
   for (const w of list) {
@@ -48,22 +79,43 @@ function matcher(list) {
     (n.includes(' ') ? phrases : single).push(item);
   }
   return {
-    word: (tok) => single.some((m) => (m.prefix ? tok.startsWith(m.n) : tok === m.n)),
+    phraseList: phrases.map((m) => m.n),
+    word: (tok) => variants(tok).some((t) => single.some((m) => (m.prefix ? t.startsWith(m.n) : t === m.n))),
     phrases: (text) => phrases.reduce((c, m) => c + (text.split(m.n).length - 1), 0),
   };
 }
 
 const swearM = matcher(SWEAR);
+const songM = matcher(SONG_BEEP);
 const topicM = Object.fromEntries(Object.entries(TOPICS).map(([k, v]) => [k, matcher(v)]));
 
-// chunks: [{text, start, end}] from the word reader.
-export function findSwears(chunks, extra = []) {
+// chunks: [{text, start, end}] from the word reader (one word each when word timing works).
+// song = true also beeps un-Islamic words (shirk, occult, zina, intoxicants, violence).
+export function findSwears(chunks, extra = [], { song = false } = {}) {
   const extraSet = new Set(extra.map(norm));
-  const hits = [];
-  for (const c of chunks) {
-    const toks = norm(c.text).split(/\s+/).filter(Boolean);
-    if (toks.some((t) => swearM.word(t) || extraSet.has(t))) hits.push({ start: c.start, end: c.end, text: c.text.trim() });
+  const toks = chunks.map((c) => norm(c.text));
+  const hit = new Array(chunks.length).fill(false);
+  const lists = song ? [swearM, songM] : [swearM];
+  toks.forEach((t, i) => {
+    const words = t.split(/\s+/).filter(Boolean);
+    if (words.some((w) => extraSet.has(w) || lists.some((m) => m.word(w)))) hit[i] = true;
+  });
+  // Phrases that span several word chunks (for example "sold my soul").
+  for (const m of lists) {
+    for (const ph of m.phraseList) {
+      const n = ph.split(' ').length;
+      for (let i = 0; i + n <= toks.length; i++) {
+        if (toks.slice(i, i + n).join(' ') === ph) for (let k = i; k < i + n; k++) hit[k] = true;
+      }
+    }
   }
+  const hits = [];
+  hit.forEach((h, i) => {
+    if (!h) return;
+    const c = chunks[i], last = hits[hits.length - 1];
+    if (last && c.start - last.end < 0.15) { last.end = c.end; last.text += ' ' + c.text.trim(); }
+    else hits.push({ start: c.start, end: c.end, text: c.text.trim() });
+  });
   return hits;
 }
 

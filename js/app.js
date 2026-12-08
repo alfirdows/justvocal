@@ -67,6 +67,7 @@ function rowHtml(it) {
   const sub = [badge(it)];
   if (it.duration) sub.push(`<span>${fmtTime(it.duration)}</span>`);
   if (it.kind === 'video') sub.push(`<span>Video</span>`);
+  if (it.flags && it.flags.femaleSinging && it.status === 'clean') sub.push(`<span class="badge b-flag">${icon('info')}Woman singing</span>`);
   if (it.words && it.words.beeped) sub.push(`<span>${it.words.beeped} word${it.words.beeped > 1 ? 's' : ''} beeped</span>`);
   let act = '';
   if (it.status === 'needs' && !state.jobs.has(it.id)) act = `<button class="btn sm" data-act="clean">${icon('sparkles')}Clean</button>`;
@@ -220,6 +221,7 @@ async function play(id) {
   const it = state.items.find((x) => x.id === id);
   if (!it || it.status !== 'clean') return;
   if (state.playing && state.playing.id === id) { togglePlay(); return; }
+  if (it.flags && it.flags.femaleSinging && !it.flagAck) { femaleSingingPrompt(it); return; }
   const a = audioEl();
   a.pause();
   if (curUrl) URL.revokeObjectURL(curUrl);
@@ -487,6 +489,25 @@ function saveMenu(it) {
   }));
 }
 
+// Shown once before a song that is likely sung by a woman. Kind, with evidence; the listener chooses.
+function femaleSingingPrompt(it) {
+  const n = NOTICES['female-singing'];
+  openModal(`<h3>${n.title}</h3><p>${n.body}</p><div class="ev">${n.ev}</div>
+    <p style="color:var(--ink)">${n.close}</p>
+    <div class="row-btns"><button class="btn quiet" data-f="play">I understand, play</button><button class="btn" data-f="leave" autofocus>Leave it for Allah</button></div>
+    <p style="font-size:13.5px">${n.note} <button class="linkish" data-f="male">It's a man or a child</button></p>`, (s) => {
+    s.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-f]');
+      if (!b) return;
+      const f = b.dataset.f;
+      if (f === 'leave') { closeModal(); toast('May Allah reward you for it.'); return; }
+      if (f === 'play') await store.patchItem(it.id, { flagAck: true });
+      if (f === 'male') await store.patchItem(it.id, { flags: { femaleSinging: false }, voiceOverride: 'not-female' });
+      closeModal(); await refresh(); play(it.id);
+    });
+  });
+}
+
 // ---------------- item menus ----------------
 function showWhy(it) {
   if (!it) return;
@@ -650,7 +671,7 @@ function openAbout() {
     <div class="ev"><b>1. Music lock.</b> A sound detector listens for instruments. Files with music are locked until cleaned. ${NOTICES.music.ev}</div>
     <div class="ev"><b>2. Voice only.</b> The music remover keeps the voice and removes everything else. Voice-only nasheeds are allowed when their words are clean.</div>
     <div class="ev"><b>3. Words.</b> Bad words get a soft beep. Songs about zina, violence, intoxicants or mocking religion are blocked. ${NOTICES.swear.ev} ${NOTICES.lyrics.ev}</div>
-    <div class="ev"><b>4. Women's voices.</b> Singing by women is blocked. Talks and lessons by women play with a gentle reminder. ${NOTICES['female-singing'].ev}</div>
+    <div class="ev"><b>4. Women's voices.</b> Songs that are likely sung by a woman show a kind reminder first, and you choose. Talks and lessons by women play with a gentle note. ${NOTICES['female-singing'].ev}</div>
     <p style="font-size:14px">Honest limits: detection is a careful guess and can miss things. Built with free, open tools: ONNX Runtime (MIT), the CED sound model (Apache-2.0), an MDX-Net voice model, Whisper (MIT) through Transformers.js (Apache-2.0), lamejs (LGPL), Inter (OFL), Lucide (ISC).</p>`);
 }
 

@@ -35,7 +35,6 @@ export async function addFile(file) {
 
 function decisionFor(sum) {
   if (sum.hasMusic) return { status: 'needs', reason: 'music' };
-  if (sum.isSong && sum.femaleSinging) return { status: 'blocked', reason: 'female-singing' };
   return { status: 'clean', reason: null };
 }
 
@@ -60,6 +59,7 @@ export async function check(id, on = () => {}) {
     duration: a.duration, peaks: peaks(a.left, a.right), analysis: sum,
     status: d.status, reason: d.reason,
     notice: { femaleSpeech: sum.femaleSpeech && !sum.isSong },
+    flags: { femaleSinging: !!(sum.isSong && sum.femaleSinging) },
   });
 }
 
@@ -106,10 +106,8 @@ export async function clean(id, on = () => {}, { extra = false } = {}) {
     const t = await engine.run('tag', { audio: mono }, (m) => m.type === 'progress' && on({ stage: 'Checking the voice', p: m.p }), [mono.buffer]);
     const sum = summarize(t);
     const residual = sum.musicFrac > 0.15;
-    if (sum.isSong && sum.femaleSinging) {
-      await store.patchItem(id, { status: 'blocked', reason: 'female-singing', analysisAfter: sum });
-      return { blocked: true };
-    }
+    // A woman singing is not blocked: the listener sees a gentle reminder and chooses.
+    const femaleSinging = !!((sum.isSong || (item.analysis && item.analysis.isSong)) && sum.femaleSinging && item.voiceOverride !== 'not-female');
 
     // Words: lyrics topic check (songs) and swear-word beeps.
     const words = await wordsPass(id, monoCopy, (item.analysis && item.analysis.isSong) || sum.isSong, on);
@@ -130,6 +128,7 @@ export async function clean(id, on = () => {}, { extra = false } = {}) {
       peaks: peaks(L, R), analysisAfter: sum, residual, extra, words: words.info,
       speed: Math.round(speed * 100) / 100,
       notice: { femaleSpeech: sum.femaleSpeech && !sum.isSong },
+      flags: { femaleSinging }, flagAck: false,
     });
     return { item, residual };
   } catch (e) {
@@ -151,7 +150,7 @@ async function wordsPass(id, mono16k, isSong, on) {
     // Never lose the cleaned audio because the word checker could not load (e.g. offline first time).
     return { blocked: false, hits: [], info: { checked: false, error: String(e.message || e) } };
   }
-  const hits = findSwears(res.chunks, extra);
+  const hits = findSwears(res.chunks, extra, { song: !!isSong });
   const lc = lyricsCheck(res.text, isSong);
   return {
     blocked: lc.blocked, hits,
@@ -196,7 +195,7 @@ export async function trim(id, startSec, endSec, on = () => {}) {
     id: nid, name: item.name + ' (trimmed)', fileName: item.name + '.mp3', type: 'audio/mpeg', kind: 'audio',
     size: mp3.size, added: Date.now(), status: 'clean', orig: 'o-' + nid, clean: null, position: 0,
     duration: (s1 - s0) / a.sampleRate, peaks: pk, analysis: item.analysis, words: item.words,
-    cleaned: item.cleaned, notice: item.notice, from: id,
+    cleaned: item.cleaned, notice: item.notice, flags: item.flags, flagAck: item.flagAck, from: id,
   };
   await store.putItem(copy);
   return copy;

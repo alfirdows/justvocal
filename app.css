@@ -116,6 +116,7 @@ h2 { font-size: 20px; letter-spacing: -.015em; margin: 0; font-weight: 650; }
 .badge .ic { width: 13px; height: 13px; }
 .b-clean { background: var(--accent-soft); color: var(--accent-ink); }
 .b-needs { background: var(--surface-2); color: var(--muted); }
+.b-flag { background: var(--amber-soft); color: var(--amber); }
 .b-blocked { background: var(--red-soft); color: var(--red); }
 .b-checking { background: var(--surface); color: var(--muted); }
 .b-checking::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); animation: pulse 1.2s infinite; }
