@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JustVocal</title>
+<meta name="description" content="Remove music from any audio or video and keep only the voice. Free, private, and it runs on your own device.">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="JustVocal">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./" aria-label="JustVocal home">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--accent)"/><g fill="#fff"><circle cx="7" cy="16" r="1.4" opacity=".55"/><rect x="10.6" y="11" width="2.8" height="10" rx="1.4"/><rect x="14.6" y="7" width="2.8" height="18" rx="1.4"/><rect x="18.6" y="11" width="2.8" height="10" rx="1.4"/><circle cx="25" cy="16" r="1.4" opacity=".55"/></g></svg>
+    <span>JustVocal</span>
+  </a>
+  <button class="icon-btn" id="openSettings" aria-label="Settings"></button>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <h1>Keep the voice.<br><span class="soft">Leave the music.</span></h1>
+    <p class="lede">Add a song, lecture or video. JustVocal checks it, removes any music, and keeps it on your device. Nothing is uploaded.</p>
+  </section>
+
+  <section class="add" id="drop">
+    <input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.m4a,.wav,.ogg,.opus,.flac,.aac,.mp4,.mov,.webm" multiple hidden>
+    <button class="drop" id="pick">
+      <span class="drop-icon" id="dropIcon"></span>
+      <span class="drop-title">Add audio or video</span>
+      <span class="drop-sub">Tap to choose, or drop files here · MP3, M4A, WAV, MP4, MOV, WebM</span>
+    </button>
+    <form class="link-row" id="linkForm" autocomplete="off">
+      <span class="link-ic" id="linkIc"></span>
+      <input id="linkInput" type="url" inputmode="url" placeholder="Or paste a link (YouTube, SoundCloud, a .mp3…)" aria-label="Paste a link">
+      <button class="btn ghost sm" type="submit">Go</button>
+    </form>
+    <div class="link-help" id="linkHelp" hidden></div>
+  </section>
+
+  <section class="jobs" id="jobs" aria-live="polite"></section>
+
+  <section class="lib">
+    <div class="lib-head">
+      <h2>Your library <span class="count" id="count"></span></h2>
+      <label class="search"><span id="searchIc"></span><input id="search" type="search" placeholder="Search" aria-label="Search library"></label>
+    </div>
+    <ul class="list" id="list"></ul>
+    <div class="empty" id="empty" hidden>
+      <svg viewBox="0 0 120 40" aria-hidden="true" class="empty-wave"><g fill="var(--line-strong)"><circle cx="10" cy="20" r="2"/><circle cx="22" cy="20" r="2"/><rect x="33" y="12" width="4" height="16" rx="2"/><rect x="43" y="6" width="4" height="28" rx="2" fill="var(--accent)"/><rect x="53" y="10" width="4" height="20" rx="2" fill="var(--accent)"/><rect x="63" y="4" width="4" height="32" rx="2" fill="var(--accent)"/><rect x="73" y="12" width="4" height="16" rx="2"/><circle cx="88" cy="20" r="2"/><circle cx="100" cy="20" r="2"/><circle cx="112" cy="20" r="2"/></g></svg>
+      <p><b>Your library is empty.</b><br>Files you add stay on this device only.</p>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p>Free forever. Runs fully on your device. <button class="linkish" id="openAbout">How it works and the evidence</button></p>
+  </footer>
+</main>
+
+<div class="player" id="player" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="modal" id="modal" hidden><div class="sheet" role="dialog" aria-modal="true" id="sheet"></div></div>
+<div class="celebrate" id="celebrate" hidden aria-hidden="true">
+  <div class="cel-card">
+    <svg viewBox="0 0 96 96" class="cel-check"><circle cx="48" cy="48" r="44" class="cel-ring"/><path d="M30 49 l12 12 l24 -26" class="cel-tick"/></svg>
+    <div class="cel-wave" id="celWave"></div>
+    <p class="cel-title">Clean</p>
+    <p class="cel-sub" id="celSub">Only the voice is left.</p>
+  </div>
+</div>
+
+<noscript><p class="noscript">JustVocal needs JavaScript turned on.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
