@@ -48,6 +48,21 @@ export const LINK_GUIDES = {
     steps: ['Open the track on soundcloud.com. If the artist allows it, use the <b>Download file</b> option under the track (in the “More” menu).', 'Come back here and tap <b>Add audio or video</b>.'],
     why: 'Only tracks the artist has marked for download can be saved.',
   },
+  tiktok: {
+    name: 'TikTok',
+    steps: ['In the TikTok app, tap <b>Share</b> on the video, then <b>Save video</b> (shown when the creator allows saving).', 'Come back here and tap <b>Add audio or video</b>, then choose the saved video.'],
+    why: 'TikTok does not let other websites take its videos, so JustVocal works with the saved file.',
+  },
+  instagram: {
+    name: 'Instagram / Facebook',
+    steps: ['On the reel or video, tap <b>Share</b> or the <b>…</b> menu, then <b>Download</b> or <b>Save to device</b> where the app offers it. Your own posts can always be saved from your profile.', 'Come back here and tap <b>Add audio or video</b>, then choose the saved video.'],
+    why: 'Instagram and Facebook do not let other websites take their videos, so JustVocal works with the saved file.',
+  },
+  x: {
+    name: 'X / Snapchat',
+    steps: ['Save the video with the app\u2019s own <b>Download</b> or <b>Save</b> option where it is offered.', 'Come back here and tap <b>Add audio or video</b>.'],
+    why: 'These apps do not let other websites take their videos.',
+  },
   messaging: {
     name: 'WhatsApp / Telegram',
     steps: ['On Android: long-press the voice note or video, tap <b>Share</b>, then choose <b>JustVocal</b> (after installing it from the menu).', 'On iPhone: tap Share, then <b>Save to Files</b>. Then tap <b>Add audio or video</b> here.'],

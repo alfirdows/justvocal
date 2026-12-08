@@ -682,6 +682,9 @@ function linkGuide(url) {
   if (/youtu\.?be/i.test(url)) key = 'youtube';
   else if (/spotify|music\.apple|deezer|tidal|anghami/i.test(url)) key = 'spotify';
   else if (/soundcloud/i.test(url)) key = 'soundcloud';
+  else if (/tiktok/i.test(url)) key = 'tiktok';
+  else if (/instagram|instagr\.am|facebook|fb\.watch|fb\.com/i.test(url)) key = 'instagram';
+  else if (/twitter|x\.com|snapchat/i.test(url)) key = 'x';
   else if (/whatsapp|t\.me|telegram/i.test(url)) key = 'messaging';
   if (key) {
     const g = LINK_GUIDES[key];
