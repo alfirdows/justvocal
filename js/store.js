@@ -104,6 +104,23 @@ export async function saveBlob(key, blob) {
   }
   return key;
 }
+// Write a download straight to disk as it arrives (a 4-hour video never has to fit in memory).
+export async function saveStream(key, stream, onBytes) {
+  const dir = await opfs();
+  const reader = stream.getReader();
+  let w = null, parts = [];
+  if (dir) w = await (await dir.getFileHandle(key, { create: true })).createWritable();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (w) await w.write(value); else parts.push(value);
+      onBytes && onBytes(value.length);
+    }
+  } catch (e) { if (w) { try { await w.abort(); } catch {} } throw e; }
+  if (w) await w.close(); else await tx('blobs', 'readwrite', (s) => s.put(new Blob(parts), key));
+  return key;
+}
 export async function loadBlob(key, type) {
   const dir = await opfs();
   if (dir) {

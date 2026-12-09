@@ -273,3 +273,25 @@ video.pl-video { width: 100%; max-height: 38vh; border-radius: 14px; background:
 .cap-opts b { font-size: 14px; margin-top: 6px; }
 .seg.wrap { flex-wrap: wrap; height: auto; }
 .seg .sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--line-strong); margin-inline-end: 6px; vertical-align: -2px; }
+
+/* owner tools (only after unlocking) */
+.hero h1 { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.link-row input { min-width: 0; }
+.is-owner .link-row { padding-inline-end: 6px; }
+.is-owner .link-row .btn { flex: none; }
+.ojobs { margin-top: 10px; display: grid; gap: 8px; }
+.ojobs[hidden] { display: none; }
+.ohead { font-size: 13px; font-weight: 600; color: var(--muted); margin: 6px 2px 0; }
+.orow { display: flex; align-items: center; gap: 8px; padding: 12px 12px 12px 16px; border-radius: 14px; background: var(--surface); }
+.orow .otxt { flex: 1; min-width: 0; }
+.orow b { display: block; font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orow small { display: block; font-size: 13px; color: var(--muted); }
+.orow.err small { color: var(--ink); }
+.orow .meter { height: 6px; margin-top: 8px; }
+@media (max-width: 520px) {
+  .is-owner .link-row { flex-wrap: wrap; padding: 6px 6px 6px 14px; }
+  .is-owner .link-row input { flex-basis: calc(100% - 40px); }
+  .is-owner .link-row .btn { flex: 1; }
+  .orow { flex-wrap: wrap; }
+  .orow .otxt { flex-basis: 100%; }
+}
