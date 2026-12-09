@@ -896,8 +896,29 @@ function renderOwner() {
   box.hidden = !runs.length && !saved.length;
 }
 
+// iPhone only (no home computer): the free a-Shell app fetches the link on the phone itself.
+let pickClean = false;
+async function phoneFetch(url, mode) {
+  const cmd = owner.phoneCommand(url);
+  let copied = true;
+  try { await navigator.clipboard.writeText(cmd); } catch { copied = false; }
+  $('#linkInput').value = '';
+  const box = $('#linkHelp');
+  box.innerHTML = `<b>${copied ? 'Copied. Now:' : 'Copy this, then:'}</b>
+    ${copied ? '' : `<textarea class="field" readonly dir="ltr" rows="3" style="font-size:12px;margin-top:8px">${esc(cmd)}</textarea>`}
+    <ol><li>Open <b>a-Shell</b>, paste and press return.</li><li>Keep a-Shell open until it says <b>Done</b>.</li>
+    ${mode === 'save' ? '<li>That’s it: the video is saved in Files › On My iPhone › a-Shell › JustVocal.</li>' : '<li>Come back here and tap <b>Add the video</b>, then choose it from a-Shell › JustVocal.</li>'}</ol>
+    <div class="row-btns" style="margin-top:10px">${mode === 'save' ? '' : '<button class="btn sm" data-ophone="add">Add the video</button>'}<button class="btn ghost sm" data-ophone="copy">Copy again</button></div>`;
+  box.hidden = false;
+  box.querySelectorAll('[data-ophone]').forEach((b) => b.onclick = async () => {
+    if (b.dataset.ophone === 'copy') { try { await navigator.clipboard.writeText(cmd); toast('Copied'); } catch {} return; }
+    pickClean = true; $('#fileInput').click(); box.hidden = true;
+  });
+}
+
 async function ownerFetch(url, mode) {
   url = /^https?:\/\//i.test(url) ? url : 'https://' + url;
+  if (!owner.hasHelper()) return phoneFetch(url, mode);
   $('#linkInput').value = ''; $('#linkHelp').hidden = true;
   const id = Math.random().toString(36).slice(2, 10), key = 'od-' + id;
   const run = { id, url, mode, stage: 'queued', p: 0, ctl: new AbortController() };
@@ -938,10 +959,14 @@ document.addEventListener('click', async (e) => {
 
 function openOwner() {
   if (owner.isOwner()) {
-    openModal(`<h3>Owner</h3><p id="oStat">Checking your home computer…</p>
-      <p style="font-size:14px;color:var(--muted)">Links you paste are fetched by your home computer. Only this device, unlocked with your code, can see this.</p>
+    const phone = !owner.hasHelper();
+    openModal(`<h3>Owner</h3><p id="oStat">${phone ? 'Links are fetched on this phone by the free a-Shell app.' : 'Checking your home computer…'}</p>
+      ${phone ? `<p style="font-size:14px">First time only: install <a href="https://apps.apple.com/app/a-shell/id1473805438" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600">a-Shell</a>, open it, paste this and press return:</p>
+      <div class="copybox" dir="ltr"><code>${esc(owner.PHONE_SETUP)}</code><button class="btn ghost sm" id="oCopySetup">Copy</button></div>` : ''}
+      <p style="font-size:14px;color:var(--muted)">Only this device, unlocked with your code, can see this.</p>
       <div class="row-btns"><button class="btn ghost" id="oLock">Lock this device</button><button class="btn" data-close>Close</button></div>`, (s) => {
-      owner.ping().then((ok) => { const p = $('#oStat', s); if (p) p.textContent = ok ? 'Your home computer is ready.' : O_ERR.offline; });
+      if (phone) $('#oCopySetup', s).onclick = async () => { try { await navigator.clipboard.writeText(owner.PHONE_SETUP); toast('Copied'); } catch {} };
+      else owner.ping().then((ok) => { const p = $('#oStat', s); if (p) p.textContent = ok ? 'Your home computer is ready.' : O_ERR.offline; });
       $('#oLock', s).onclick = () => { owner.lock(); closeModal(); ownerMode(); };
     });
     return;
@@ -979,8 +1004,8 @@ $('#openSettings').innerHTML = icon('settings');
 $('#dropIcon').innerHTML = icon('upload');
 $('#linkIc').innerHTML = icon('link');
 $('#searchIc').innerHTML = icon('search');
-$('#pick').addEventListener('click', () => $('#fileInput').click());
-$('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
+$('#pick').addEventListener('click', () => { pickClean = false; $('#fileInput').click(); });
+$('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files, { clean: pickClean }); pickClean = false; e.target.value = ''; });
 $('#openSettings').addEventListener('click', openSettings);
 $('#openAbout').addEventListener('click', openAbout);
 $('#search').addEventListener('input', (e) => { state.q = e.target.value; renderList(); });

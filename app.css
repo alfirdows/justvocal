@@ -295,3 +295,5 @@ video.pl-video { width: 100%; max-height: 38vh; border-radius: 14px; background:
   .orow { flex-wrap: wrap; }
   .orow .otxt { flex-basis: 100%; }
 }
+.copybox { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-radius: 12px; background: var(--surface); margin: 8px 0; }
+.copybox code { flex: 1; font-size: 13px; overflow-wrap: anywhere; }

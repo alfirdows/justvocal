@@ -36,6 +36,7 @@ async function open(sealed, keys) {
 export const looksSealed = (s) => /^jv1\.[\w-]{40,}$/.test(s.trim());
 export function get() { try { return JSON.parse(localStorage.getItem(LS)) || null; } catch { return null; } }
 export const isOwner = () => !!get();
+export const hasHelper = () => !!(get() || {}).u;
 export function lock() { localStorage.removeItem(LS); }
 
 // The sealed helper address lives in the site (cfg.txt) once the owner sends it to Claude.
@@ -43,9 +44,21 @@ export function lock() { localStorage.removeItem(LS); }
 export async function unlock(code, pastedSealed) {
   const keys = await derive(code);
   const candidates = [];
+  let found = false;
   if (pastedSealed) candidates.push(pastedSealed);
   const local = localStorage.getItem(LS + '.s'); if (local) candidates.push(local);
   try { const r = await fetch('cfg.txt', { cache: 'no-store' }); if (r.ok) candidates.push(...(await r.text()).split(/\s+/).filter(looksSealed)); } catch {}
+  // Phone-only setup: the site keeps a check value of the code (no home helper needed).
+  try {
+    const r = await fetch('cfg.txt', { cache: 'no-store' });
+    if (r.ok) {
+      const want = hex(await hmac(keys.mac, new TextEncoder().encode('check')));
+      if ((await r.text()).split(/\s+/).includes('jvc.' + want)) {
+        localStorage.setItem(LS, JSON.stringify({ u: null, k: keys.auth }));
+        found = true;
+      }
+    }
+  } catch {}
   for (const s of candidates) {
     const cfg = await open(s, keys);
     if (cfg && cfg.u) {
@@ -54,8 +67,15 @@ export async function unlock(code, pastedSealed) {
       return { ok: true, found: true };
     }
   }
-  return { ok: false, found: candidates.length > 0 };
+  return found ? { ok: true, found } : { ok: false, found: candidates.length > 0 };
 }
+
+// The command the iPhone's free a-Shell app runs (yt-dlp on the phone's own connection).
+export function phoneCommand(url) {
+  const q = "'" + url.replace(/'/g, "'\\''") + "'";
+  return `pip install -q -U yt-dlp; yt-dlp -f "bv*+ba/b" -S "vcodec:h264,res,acodec:m4a" --merge-output-format mp4 --no-playlist -P ~/Documents/JustVocal -o "%(title).70B.%(ext)s" ${q} && echo "Done. Go back to JustVocal."`;
+}
+export const PHONE_SETUP = 'pip install yt-dlp; pkg install ffmpeg';
 
 async function call(path, opts = {}) {
   const o = get(); if (!o) throw new Error('locked');
