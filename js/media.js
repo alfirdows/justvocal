@@ -4,7 +4,7 @@
 // Order of attempts:
 //   1. Mediabunny + the browser's own decoders (MP4, MOV, M4A, MP3, WAV, OGG/Opus, WebM, MKV, FLAC, AAC…)
 //   2. The browser's one-shot decoder (smaller files only)
-//   3. FFmpeg (WebAssembly, downloaded once) converts anything else (WMA, AMR, AVI, FLV, 3GP, AC3…)
+// Anything neither of them can read is reported to the listener as unreadable.
 
 const SR = 44100;
 const OAC = self.OfflineAudioContext || self.webkitOfflineAudioContext;
@@ -79,60 +79,14 @@ async function tryDecodeAll(blob) {
   } catch { return null; }
 }
 
-// ---------- 3. FFmpeg conversion ----------
-let ff = null;
-export async function convertWithFfmpeg(file, onProgress) {
-  const { FFmpeg } = await import('../vendor/ffmpeg/index.js');
-  if (!ff) {
-    ff = new FFmpeg();
-    const base = new URL('../vendor/ffmpeg/core/', import.meta.url).href;
-    await ff.load({ coreURL: base + 'ffmpeg-core.js', wasmURL: base + 'ffmpeg-core.wasm' });
-  }
-  const prog = ({ progress }) => onProgress && onProgress(Math.max(0, Math.min(1, progress)));
-  ff.on('progress', prog);
-  const name = 'in' + ((file.name || '').match(/\.[a-z0-9]{1,5}$/i)?.[0] || '');
-  const f = file instanceof File ? file : new File([file], name);
-  let mounted = false;
-  try {
-    // Read the file straight from disk (no full copy into memory) where possible.
-    try { await ff.createDir('/in'); } catch { /* exists */ }
-    try { await ff.mount('WORKERFS', { files: [f] }, '/in'); mounted = true; } catch { mounted = false; }
-    const inPath = mounted ? '/in/' + f.name : name;
-    if (!mounted) await ff.writeFile(name, new Uint8Array(await f.arrayBuffer()));
-    // Long files become MP3 (small), short ones lossless WAV.
-    const long = f.size > 60e6;
-    const out = long ? 'out.mp3' : 'out.wav';
-    const args = ['-i', inPath, '-vn', '-ac', '2', '-ar', String(SR)];
-    await ff.exec(long ? [...args, '-c:a', 'libmp3lame', '-b:a', '256k', out] : [...args, '-c:a', 'pcm_s16le', out]);
-    const data = await ff.readFile(out);
-    await ff.deleteFile(out).catch(() => {});
-    if (!mounted) await ff.deleteFile(name).catch(() => {});
-    if (!data || !data.length) throw new Error('empty');
-    return new Blob([data], { type: long ? 'audio/mpeg' : 'audio/wav' });
-  } finally {
-    ff.off('progress', prog);
-    if (mounted) await ff.unmount('/in').catch(() => {});
-  }
-}
-
-// Opens a file. Returns { duration, via, chunks(sec) } or throws.
+// Opens a file. Returns { duration, chunks(sec) } or throws.
 // chunks(sec) yields { start, left, right } at 44.1 kHz stereo, each about `sec` seconds,
 // seamless from one part to the next.
-export async function openMedia(blob, { onConvert } = {}) {
-  let src = await tryMediabunny(blob), via = 'stream', converted = null;
-  if (!src) { src = await tryDecodeAll(blob); via = 'decode'; }
-  if (!src) {
-    via = 'ffmpeg';
-    onConvert && onConvert(0);
-    const conv = await convertWithFfmpeg(blob, onConvert);
-    converted = conv;
-    src = (await tryMediabunny(conv)) || (await tryDecodeAll(conv));
-    if (!src) throw new Error('decode');
-  }
+export async function openMedia(blob) {
+  const src = (await tryMediabunny(blob)) || (await tryDecodeAll(blob));
+  if (!src) throw new Error('decode');
   return {
     duration: src.duration,
-    via,
-    converted,
     async *chunks(sec = 30) {
       const P = 2048; // context samples kept on each side when resampling
       let bufL = [], bufR = [], have = 0, rate = SR, pos = 0, prevTail = null;
