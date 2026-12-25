@@ -40,18 +40,9 @@ export async function addFile(file) {
   return item;
 }
 
-// Opens the item's file. If the browser could not read it, FFmpeg converts it once
-// and the converted copy is kept so later steps (and playback) are fast.
-async function open(item, on) {
-  const key = item.conv || item.orig;
-  const blob = await store.loadBlob(key);
-  const media = await openMedia(blob, { onConvert: (p) => on({ stage: 'Converting the file (first time only)', p }) });
-  if (media.via === 'ffmpeg' && media.converted) {
-    const ck = 'v-' + item.id;
-    await store.saveBlob(ck, media.converted);
-    await store.patchItem(item.id, { conv: ck, convType: media.converted.type });
-  }
-  return media;
+// Opens the item's file. Items added by earlier versions may have a converted copy (conv): use it.
+async function open(item) {
+  return openMedia(await store.loadBlob(item.conv || item.orig));
 }
 
 function peakAdd(pk, duration, start, L, R) {
@@ -84,7 +75,7 @@ export async function check(id, on = () => {}) {
   const item = await store.getItem(id);
   on({ stage: 'Opening file', p: 0 });
   let media;
-  try { media = await open(item, on); } catch {
+  try { media = await open(item); } catch {
     return store.patchItem(id, { status: 'error', reason: 'decode' });
   }
   const dur = media.duration;
@@ -118,7 +109,7 @@ async function wordsFor(mono, offset, lang, on) {
 async function pass(id, on, { sep = false, extra = false, words = true } = {}) {
   const item = await store.getItem(id);
   // A word check on a file that is already clean reads the clean sound, never the original.
-  const media = !sep && item.clean ? await openMedia(await store.loadBlob(item.clean, item.cleanType)) : await open(item, on);
+  const media = !sep && item.clean ? await openMedia(await store.loadBlob(item.clean, item.cleanType)) : await open(item);
   const dur = media.duration;
   let ranges = (item.analysis && item.analysis.musicRanges) || [[0, dur]];
   const covered = ranges.reduce((s, [x, y]) => s + (Math.min(y, dur) - x), 0);
@@ -302,7 +293,7 @@ export async function checkWords(id, on = () => {}) {
 export async function toMp3(id, on = () => {}) {
   const item = await store.getItem(id);
   if (item.clean) return store.loadBlob(item.clean, 'audio/mpeg');
-  const media = await open(item, on);
+  const media = await open(item);
   const mp3 = new Mp3Stream(SR, await store.getSetting('mp3kbps', 192));
   for await (const c of media.chunks(PART)) { await mp3.push(c.left, c.right); on({ stage: 'Converting to MP3', p: (c.start + c.left.length / SR) / media.duration }); }
   return mp3.end();

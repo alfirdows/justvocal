@@ -2,11 +2,10 @@
 import { icon } from './icons.js';
 import * as store from './store.js';
 import * as pipe from './pipeline.js';
-import { notices, notice, guide } from './notices.js';
+import { notices, notice } from './notices.js';
 import { t, setLang, getLang, guessLang, applyStatic, UI_LANGS } from './i18n.js';
 import { studioChain } from './audio.js';
 import * as cap from './captions.js';
-import * as owner from './owner.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -181,7 +180,7 @@ function cleanTask(id, opts = {}) {
 }
 
 async function addFiles(files, opts = {}) {
-  // No limit on type, size or number: anything the device can open (or FFmpeg can convert) works.
+  // No limit on type, size or number: anything the device can open works.
   const list = [...files].filter((f) => f.size > 0);
   if (!list.length) { toast(t('That file is empty.')); return; }
   store.askPersist();
@@ -810,27 +809,13 @@ function openAbout() {
     <p>${A[0]}</p>
     ${A.slice(1, 5).map((x, i) => `<div class="ev">${x} ${ev[i]}</div>`).join('')}
     <p style="font-size:14px">${A[5]}</p>
-    <p style="font-size:13px" dir="ltr">ONNX Runtime (MIT) · CED (Apache-2.0) · MDX-Net · Whisper (MIT) · Transformers.js (Apache-2.0) · Mediabunny (MPL-2.0) · FFmpeg.wasm (GPL) · lamejs (LGPL) · Inter, IBM Plex Sans Arabic (OFL) · Lucide (ISC)</p>`);
+    <p style="font-size:13px" dir="ltr">Built with free, open-source parts. <a href="NOTICE.md" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600">Credits and licences</a></p>`);
 }
 
 // ---------------- link helper ----------------
-function linkGuide(url) {
+function openLink(url) {
   const box = $('#linkHelp');
   url = /^https?:\/\//i.test(url) ? url : 'https://' + url;
-  let key = null;
-  if (/youtu\.?be/i.test(url)) key = 'youtube';
-  else if (/spotify|music\.apple|deezer|tidal|anghami/i.test(url)) key = 'spotify';
-  else if (/soundcloud/i.test(url)) key = 'soundcloud';
-  else if (/tiktok/i.test(url)) key = 'tiktok';
-  else if (/instagram|instagr\.am|facebook|fb\.watch|fb\.com/i.test(url)) key = 'instagram';
-  else if (/twitter|x\.com|snapchat/i.test(url)) key = 'x';
-  else if (/whatsapp|t\.me|telegram/i.test(url)) key = 'messaging';
-  if (key) {
-    const g = guide(key);
-    box.innerHTML = `<b>${esc(t('inTwoSteps', { name: g.name }))}</b><ol>${g.steps.map((s) => `<li>${s}</li>`).join('')}</ol><div class="why">${g.why}</div>`;
-    box.hidden = false;
-    return;
-  }
   // A direct file link: try to fetch it (works only if that site allows it).
   box.textContent = t('Trying to open the link…'); box.hidden = false;
   fetch(url).then(async (r) => {
@@ -848,164 +833,16 @@ function linkGuide(url) {
 $('#linkForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const v = $('#linkInput').value.trim(); if (!v) return;
-  if (owner.isOwner()) ownerFetch(v, (e.submitter && e.submitter.dataset.om) || 'clean');
-  else linkGuide(v);
+  openLink(v);
 });
-
-// ---------------- owner (private; only reachable with the owner code) ----------------
-const OLIST = 'jv.o.list';
-const oList = () => { try { return JSON.parse(localStorage.getItem(OLIST)) || []; } catch { return []; } };
-const oSave = (l) => localStorage.setItem(OLIST, JSON.stringify(l));
-const oRuns = new Map();
-const O_ERR = {
-  private: 'This one is private or needs a sign-in, so it can’t be opened. Save it on your phone, then add the file.',
-  unsupported: 'This site isn’t supported yet. Save the video on your phone, then add the file.',
-  key: 'Your owner code has changed. Unlock again with the new code.',
-  wait: 'Too many tries. Please wait 10 minutes.',
-  offline: 'Your home computer isn’t answering. Make sure it’s switched on and awake.',
-  failed: 'Couldn’t get this link. Check the link and try again.',
-};
-const O_STAGE = { queued: 'Starting', fetching: 'Fetching', joining: 'Joining picture and sound', receiving: 'Saving to this device' };
-
-function ownerMode() {
-  const on = owner.isOwner();
-  document.body.classList.toggle('is-owner', on);
-  const inp = $('#linkInput'), form = $('#linkForm');
-  form.querySelectorAll('[data-om]').forEach((b) => b.remove());
-  form.querySelector('button[type=submit]:not([data-om])').hidden = on;
-  if (on) {
-    inp.placeholder = 'Paste any link: YouTube, Shorts, TikTok, Reels, Facebook, X…';
-    form.insertAdjacentHTML('beforeend', `<button class="btn sm" type="submit" data-om="clean">Clean voice</button><button class="btn ghost sm" type="submit" data-om="save">Download</button>`);
-  } else applyStatic(form);
-  renderOwner();
-}
-
-function renderOwner() {
-  let box = $('#ojobs');
-  if (!owner.isOwner()) { if (box) box.remove(); return; }
-  if (!box) { $('#linkHelp').insertAdjacentHTML('afterend', '<div class="ojobs" id="ojobs"></div>'); box = $('#ojobs'); }
-  const runs = [...oRuns.values()], saved = oList();
-  box.innerHTML = runs.map((r) => `<div class="orow ${r.err ? 'err' : ''}" data-run="${r.id}">
-      <div class="otxt"><b>${esc(r.name || r.url)}</b><small>${r.err ? esc(O_ERR[r.err] || O_ERR.failed) : `${r.mode === 'save' ? 'Download' : 'Clean voice'} · ${O_STAGE[r.stage] || 'Fetching'}${r.p ? ' · ' + Math.round(r.p * 100) + '%' : ''}`}</small>
-      ${r.err ? '' : `<div class="meter"><i style="width:${((r.p || 0) * 100).toFixed(1)}%"></i></div>`}</div>
-      <button class="btn ghost sm" data-orun="${r.id}">${r.err ? 'Close' : 'Stop'}</button></div>`).join('') +
-    (saved.length ? `<div class="ohead">Your downloads</div>` + saved.map((d) => `<div class="orow" data-dl="${d.key}">
-      <div class="otxt"><b>${esc(d.name)}</b><small>${[fmtSize(d.size || 0), new Date(d.added).toLocaleDateString()].join(' · ')}</small></div>
-      <button class="btn sm" data-osave="${d.key}">Save</button><button class="btn ghost sm" data-oclean="${d.key}">Clean voice</button>
-      <button class="icon-btn" data-odel="${d.key}" aria-label="Delete">${icon('x')}</button></div>`).join('') : '');
-  box.hidden = !runs.length && !saved.length;
-}
-
-// iPhone only (no home computer): the free a-Shell app fetches the link on the phone itself.
-let pickClean = false;
-async function phoneFetch(url, mode) {
-  const cmd = owner.phoneCommand(url);
-  let copied = true;
-  try { await navigator.clipboard.writeText(cmd); } catch { copied = false; }
-  $('#linkInput').value = '';
-  const box = $('#linkHelp');
-  box.innerHTML = `<b>${copied ? 'Copied. Now:' : 'Copy this, then:'}</b>
-    ${copied ? '' : `<textarea class="field" readonly dir="ltr" rows="3" style="font-size:12px;margin-top:8px">${esc(cmd)}</textarea>`}
-    <ol><li>Open <b>a-Shell</b>, paste and press return.</li><li>Keep a-Shell open until it says <b>Done</b>.</li>
-    ${mode === 'save' ? '<li>That’s it: the video is saved in Files › On My iPhone › a-Shell › JustVocal.</li>' : '<li>Come back here and tap <b>Add the video</b>, then choose it from a-Shell › JustVocal.</li>'}</ol>
-    <div class="row-btns" style="margin-top:10px">${mode === 'save' ? '' : '<button class="btn sm" data-ophone="add">Add the video</button>'}<button class="btn ghost sm" data-ophone="copy">Copy again</button></div>`;
-  box.hidden = false;
-  box.querySelectorAll('[data-ophone]').forEach((b) => b.onclick = async () => {
-    if (b.dataset.ophone === 'copy') { try { await navigator.clipboard.writeText(cmd); toast('Copied'); } catch {} return; }
-    pickClean = true; $('#fileInput').click(); box.hidden = true;
-  });
-}
-
-async function ownerFetch(url, mode) {
-  url = /^https?:\/\//i.test(url) ? url : 'https://' + url;
-  if (!owner.hasHelper()) return phoneFetch(url, mode);
-  $('#linkInput').value = ''; $('#linkHelp').hidden = true;
-  const id = Math.random().toString(36).slice(2, 10), key = 'od-' + id;
-  const run = { id, url, mode, stage: 'queued', p: 0, ctl: new AbortController() };
-  oRuns.set(id, run); renderOwner(); store.askPersist();
-  let raf = 0;
-  const upd = (m) => { run.stage = m.stage; run.p = m.p; if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderOwner(); }); };
-  try {
-    if (!(await owner.ping())) throw new Error('offline');
-    const file = await owner.fetchLink(url, 'video', key, upd, run.ctl.signal);
-    oRuns.delete(id);
-    if (mode === 'save') {
-      oSave([{ key, name: file.name, size: file.size, type: file.type, added: Date.now(), url }, ...oList()]);
-      renderOwner();
-      toast('Downloaded. Tap Save to keep it in your files.');
-    } else {
-      await addFiles([file], { clean: true });
-      store.deleteBlob(key);
-      renderOwner();
-    }
-  } catch (e) {
-    store.deleteBlob(key);
-    if (run.ctl.signal.aborted) { oRuns.delete(id); renderOwner(); return; }
-    run.err = /^(private|unsupported|key|wait|offline)$/.test(e.message) ? e.message : (e.message === 'locked' ? 'key' : (e instanceof TypeError ? 'offline' : 'failed'));
-    renderOwner();
-  }
-}
-
-document.addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-orun],[data-osave],[data-oclean],[data-odel]'); if (!b) return;
-  if (b.dataset.orun) { const r = oRuns.get(b.dataset.orun); if (r) { r.ctl.abort(); oRuns.delete(r.id); renderOwner(); } return; }
-  const k = b.dataset.osave || b.dataset.oclean || b.dataset.odel, d = oList().find((x) => x.key === k); if (!d) return;
-  if (b.dataset.odel) { await store.deleteBlob(k); oSave(oList().filter((x) => x.key !== k)); renderOwner(); return; }
-  const blob = await store.loadBlob(k);
-  if (!blob) { oSave(oList().filter((x) => x.key !== k)); renderOwner(); toast('That file is no longer on this device.'); return; }
-  if (b.dataset.osave) downloadBlob(blob, safeName(d.name));
-  else addFiles([new File([blob], d.name, { type: d.type })], { clean: true });
-});
-
-function openOwner() {
-  if (owner.isOwner()) {
-    const phone = !owner.hasHelper();
-    openModal(`<h3>Owner</h3><p id="oStat">${phone ? 'Links are fetched on this phone by the free a-Shell app.' : 'Checking your home computer…'}</p>
-      ${phone ? `<p style="font-size:14px">First time only: install <a href="https://apps.apple.com/app/a-shell/id1473805438" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600">a-Shell</a>, open it, paste this and press return:</p>
-      <div class="copybox" dir="ltr"><code>${esc(owner.PHONE_SETUP)}</code><button class="btn ghost sm" id="oCopySetup">Copy</button></div>` : ''}
-      <p style="font-size:14px;color:var(--muted)">Only this device, unlocked with your code, can see this.</p>
-      <div class="row-btns"><button class="btn ghost" id="oLock">Lock this device</button><button class="btn" data-close>Close</button></div>`, (s) => {
-      if (phone) $('#oCopySetup', s).onclick = async () => { try { await navigator.clipboard.writeText(owner.PHONE_SETUP); toast('Copied'); } catch {} };
-      else owner.ping().then((ok) => { const p = $('#oStat', s); if (p) p.textContent = ok ? 'Your home computer is ready.' : O_ERR.offline; });
-      $('#oLock', s).onclick = () => { owner.lock(); closeModal(); ownerMode(); };
-    });
-    return;
-  }
-  openModal(`<h3>Code</h3>
-    <form id="oForm" autocomplete="off">
-      <input class="field" id="oCode" type="password" autocomplete="current-password" autofocus aria-label="Code">
-      <details style="margin-top:8px"><summary style="font-size:14px;color:var(--muted)">Setup line</summary><input class="field" id="oSealed" dir="ltr" placeholder="jv1.…" aria-label="Setup line"></details>
-      <p id="oMsg" style="font-size:14px;color:var(--muted);min-height:1.4em"></p>
-      <div class="row-btns"><button class="btn" type="submit">Unlock</button></div>
-    </form>`, (s) => {
-    $('#oForm', s).onsubmit = async (e) => {
-      e.preventDefault();
-      const code = $('#oCode', s).value, sealed = $('#oSealed', s).value.trim(), msg = $('#oMsg', s);
-      if (sealed && !owner.looksSealed(sealed)) { msg.textContent = 'That setup line looks incomplete.'; return; }
-      msg.textContent = '…';
-      const r = await owner.unlock(code, sealed || null);
-      if (r.ok) { closeModal(); ownerMode(); toast('Owner tools are on for this device.'); }
-      else msg.textContent = r.found ? 'Not recognised.' : 'Not set up yet.';
-    };
-  });
-}
-// Hidden way in: press and hold the big headline for 2 seconds.
-(() => {
-  const h = $('.hero h1'); let tm = 0;
-  const stop = () => clearTimeout(tm);
-  h.addEventListener('pointerdown', () => { stop(); tm = setTimeout(() => { getSelection && getSelection().removeAllRanges(); openOwner(); }, 2000); });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => h.addEventListener(ev, stop));
-  h.addEventListener('contextmenu', (e) => e.preventDefault());
-})();
-
 
 // ---------------- wiring ----------------
 $('#openSettings').innerHTML = icon('settings');
 $('#dropIcon').innerHTML = icon('upload');
 $('#linkIc').innerHTML = icon('link');
 $('#searchIc').innerHTML = icon('search');
-$('#pick').addEventListener('click', () => { pickClean = false; $('#fileInput').click(); });
-$('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files, { clean: pickClean }); pickClean = false; e.target.value = ''; });
+$('#pick').addEventListener('click', () => $('#fileInput').click());
+$('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
 $('#openSettings').addEventListener('click', openSettings);
 $('#openAbout').addEventListener('click', openAbout);
 $('#search').addEventListener('input', (e) => { state.q = e.target.value; renderList(); });
@@ -1017,7 +854,7 @@ addEventListener('scroll', () => $('.top').classList.toggle('scrolled', scrollY 
 addEventListener('pagehide', () => { if (state.playing) savePos(media().currentTime); });
 
 async function takeShared() {
-  // Files shared from other apps (Android "Share to JustVocal") arrive through the service worker.
+  // Files shared from other apps arrive through the service worker.
   if (!location.search.includes('shared=1') || !('caches' in window)) return;
   try {
     const c = await caches.open('jv-share');
@@ -1046,7 +883,6 @@ async function takeShared() {
   }
   await refresh();
   takeShared();
-  ownerMode();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
     navigator.serviceWorker.ready.then(() => {
@@ -1060,4 +896,4 @@ async function takeShared() {
 })();
 
 // For automatic tests.
-window.__jv = { store, pipe, state, refresh, enqueue, cleanTask, checkTask, addFiles, owner, ownerMode, openOwner };
+window.__jv = { store, pipe, state, refresh, enqueue, cleanTask, checkTask, addFiles };

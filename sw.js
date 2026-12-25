@@ -1,10 +1,10 @@
 // JustVocal — service worker: works offline, adds the security headers that let the
 // AI engine use several processor cores, and receives files shared from other apps.
-const VERSION = 'jv-shell-v7';
+const VERSION = 'jv-shell-v8';
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/icons.js', 'js/store.js', 'js/pipeline.js', 'js/engine.js', 'js/engine.worker.js', 'js/assets.js',
-  'js/dsp.js', 'js/analyze.js', 'js/media.js', 'vendor/mediabunny/mediabunny.min.mjs', 'js/filters.js', 'js/audio.js', 'js/mp3.worker.js', 'js/notices.js', 'js/i18n.js', 'js/evidence.js', 'js/remux.js', 'js/daf.js', 'js/captions.js', 'js/owner.js',
+  'js/dsp.js', 'js/analyze.js', 'js/media.js', 'vendor/mediabunny/mediabunny.min.mjs', 'js/filters.js', 'js/audio.js', 'js/mp3.worker.js', 'js/notices.js', 'js/i18n.js', 'js/evidence.js', 'js/remux.js', 'js/daf.js', 'js/captions.js',
   'vendor/ort/ort.webgpu.min.mjs', 'vendor/ort/ort-wasm-simd-threaded.asyncify.mjs',
   'vendor/transformers/transformers.web.min.js', 'vendor/lame/lamejs.js',
   'vendor/fonts/inter-latin-wght-normal.woff2', 'vendor/fonts/inter-latin-ext-wght-normal.woff2', 'vendor/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2', 'vendor/fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2',
@@ -59,14 +59,5 @@ self.addEventListener('fetch', (e) => {
       const hit = (await cache.match(req, { ignoreSearch: req.mode === 'navigate' })) || (req.mode === 'navigate' ? await cache.match('index.html') : null);
       return withHeaders(hit || new Response('Offline', { status: 503 }));
     }
-  })());
-});
-    const net = fetch(req).then((res) => {
-      if (res.ok && res.type === 'basic') cache.put(req, res.clone());
-      return res;
-    }).catch(() => null);
-    // Cached copy first for speed; refresh in the background for next time.
-    const res = hit || (await net) || (req.mode === 'navigate' ? await cache.match('index.html') : null);
-    return withHeaders(res || new Response('Offline', { status: 503 }));
   })());
 });
