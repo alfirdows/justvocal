@@ -3,80 +3,140 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>JustVocal</title>
-<meta name="description" content="Remove music from any audio or video and keep only the voice. Free, private, and it runs on your own device.">
+<title>Private</title>
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#ffffff">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="data:,">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="JustVocal">
-<link rel="stylesheet" href="app.css">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px max(20px,env(safe-area-inset-right)) 12vh max(20px,env(safe-area-inset-left));background:#fff;color:#0F2A20;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{width:100%;max-width:340px;text-align:center}
+.lock{width:60px;height:60px;border-radius:18px;background:#F4F6F5;display:grid;place-items:center;margin:0 auto 20px;color:#1B4D3A}
+.lock svg{width:27px;height:27px}
+.lock .sh{transition:transform .35s cubic-bezier(.3,1.4,.5,1);transform-origin:16.5px 11px}
+.open .lock .sh{transform:translateY(-2.5px) rotate(14deg)}
+h1{font-size:25px;line-height:1.2;letter-spacing:-.02em;margin:0 0 6px;font-weight:700}
+p{margin:0;color:#56665F}
+form{margin-top:26px;text-align:start}
+label{display:block;font-weight:600;font-size:14px;margin:0 2px 7px}
+.f{position:relative}
+#code{width:100%;height:52px;border:1px solid #CBD3CF;border-radius:14px;padding:0 66px 0 16px;font:inherit;font-size:17px;color:inherit;background:#fff;outline:0;transition:border-color .15s,box-shadow .15s}
+#code:focus{border-color:#1B4D3A;box-shadow:0 0 0 3px #1B4D3A22}
+#eye{position:absolute;right:4px;top:4px;height:44px;padding:0 12px;border:0;background:none;color:#1B4D3A;font:600 14px/1 inherit;font-family:inherit;cursor:pointer;border-radius:10px}
+#go{width:100%;height:52px;margin-top:12px;border:0;border-radius:14px;background:#1B4D3A;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+#go:disabled{opacity:.6;cursor:default}
+button:focus-visible{outline:2px solid #8C6B1F;outline-offset:2px}
+#msg{min-height:24px;margin-top:12px;font-size:14.5px;color:#9A2F22;text-align:center}
+.u{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
+.bad .f{animation:no .32s}
+@keyframes no{25%{transform:translateX(-6px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
+.wait form{visibility:hidden}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
 </head>
-<body>
-<header class="top">
-  <a class="brand" href="./" aria-label="JustVocal home">
-    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--accent)"/><g fill="#fff"><circle cx="7" cy="16" r="1.4" opacity=".55"/><rect x="10.6" y="11" width="2.8" height="10" rx="1.4"/><rect x="14.6" y="7" width="2.8" height="18" rx="1.4"/><rect x="18.6" y="11" width="2.8" height="10" rx="1.4"/><circle cx="25" cy="16" r="1.4" opacity=".55"/></g></svg>
-    <span>JustVocal</span>
-  </a>
-  <button class="icon-btn" id="openSettings" aria-label="Settings"></button>
-</header>
-
-<main id="main">
-  <section class="hero">
-    <h1><span data-i18n="Keep the voice.">Keep the voice.</span><br><span class="soft" data-i18n="Leave the music.">Leave the music.</span></h1>
-    <p class="lede" data-i18n="lede">Add a song, lecture or video. JustVocal checks it, removes any music, and keeps it on your device. Nothing is uploaded.</p>
-  </section>
-
-  <section class="add" id="drop">
-    <input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,.aiff,.aif,.caf,.mp4,.m4v,.mov,.webm,.mkv,.3gp,.ts,.mts" multiple hidden>
-    <button class="drop" id="pick">
-      <span class="drop-icon" id="dropIcon"></span>
-      <span class="drop-title" data-i18n="Add audio or video">Add audio or video</span>
-      <span class="drop-sub" data-i18n="dropSub">Tap to choose, or drop files here · most audio and video, any length</span>
-    </button>
-    <form class="link-row" id="linkForm" autocomplete="off">
-      <span class="link-ic" id="linkIc"></span>
-      <input id="linkInput" type="url" inputmode="url" data-i18n-ph="linkPh" placeholder="Link to a file (.mp3 or .mp4)" aria-label="Paste a link">
-      <button class="btn ghost sm" type="submit" data-i18n="Go">Go</button>
-    </form>
-    <div class="link-help" id="linkHelp" hidden></div>
-  </section>
-
-  <section class="jobs" id="jobs" aria-live="polite"></section>
-
-  <section class="lib">
-    <div class="lib-head">
-      <h2><span data-i18n="Your library">Your library</span> <span class="count" id="count"></span></h2>
-      <label class="search"><span id="searchIc"></span><input id="search" type="search" data-i18n-ph="Search" placeholder="Search" aria-label="Search library"></label>
+<body class="wait">
+<main>
+  <div class="lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="sh" d="M7.5 11V8a4.5 4.5 0 0 1 9 0v3"/><rect x="5" y="11" width="14" height="9.5" rx="2.6"/></svg></div>
+  <h1>This page is private</h1>
+  <p>Only its owner can open it.</p>
+  <form id="form">
+    <label for="code">Your code</label>
+    <input class="u" type="text" name="username" autocomplete="username" value="owner" tabindex="-1" aria-hidden="true" readonly>
+    <div class="f">
+      <input id="code" name="password" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="msg" required>
+      <button type="button" id="eye" aria-pressed="false">Show</button>
     </div>
-    <ul class="list" id="list"></ul>
-    <div class="empty" id="empty" hidden>
-      <svg viewBox="0 0 120 40" aria-hidden="true" class="empty-wave"><g fill="var(--line-strong)"><circle cx="10" cy="20" r="2"/><circle cx="22" cy="20" r="2"/><rect x="33" y="12" width="4" height="16" rx="2"/><rect x="43" y="6" width="4" height="28" rx="2" fill="var(--accent)"/><rect x="53" y="10" width="4" height="20" rx="2" fill="var(--accent)"/><rect x="63" y="4" width="4" height="32" rx="2" fill="var(--accent)"/><rect x="73" y="12" width="4" height="16" rx="2"/><circle cx="88" cy="20" r="2"/><circle cx="100" cy="20" r="2"/><circle cx="112" cy="20" r="2"/></g></svg>
-      <p><b data-i18n="emptyTitle">Your library is empty.</b><br><span data-i18n="emptySub">Files you add stay on this device only.</span></p>
-    </div>
-  </section>
-
-  <footer class="foot">
-    <p><span data-i18n="footer">Free forever. Runs fully on your device.</span> <button class="linkish" id="openAbout" data-i18n="How it works and the evidence">How it works and the evidence</button></p>
-  </footer>
+    <button id="go" type="submit">Open</button>
+    <p id="msg" role="alert"></p>
+  </form>
 </main>
+<noscript><p>JavaScript is needed to open this page.</p></noscript>
+<script>
+(function () {
+  'use strict';
+  var BUILD = '2132099569', $ = function (id) { return document.getElementById(id); };
+  var form = $('form'), code = $('code'), go = $('go'), msg = $('msg'), body = document.body;
+  var bytes = function (b) { return Uint8Array.from(atob(b), function (c) { return c.charCodeAt(0); }); };
+  function say(t) { msg.textContent = t || ''; }
+  function store(mode, act) {
+    return new Promise(function (ok, no) {
+      var r = indexedDB.open('jv-lock', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('k'); };
+      r.onerror = function () { no(r.error); };
+      r.onsuccess = function () {
+        var t = r.result.transaction('k', mode), q = act(t.objectStore('k'));
+        t.oncomplete = function () { r.result.close(); ok(q.result); };
+        t.onerror = t.onabort = function () { r.result.close(); no(t.error); };
+      };
+    });
+  }
+  // Capitals, spaces and dashes do not matter when typing the code.
+  function tidy(s) { return s.toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  async function unlock(text) {
+    var l = await (await fetch('lock.json', { cache: 'no-cache' })).json();
+    var base = await crypto.subtle.importKey('raw', new TextEncoder().encode(tidy(text)), 'PBKDF2', false, ['deriveKey']);
+    var k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(l.salt), iterations: l.rounds }, base, { name: 'AES-GCM', length: 256 }, false, ['unwrapKey']);
+    // Saved so that no script can read the key back out, only use it.
+    return crypto.subtle.unwrapKey('raw', bytes(l.key), k, { name: 'AES-GCM', iv: bytes(l.iv) }, 'AES-GCM', false, ['decrypt']);
+  }
+  function ask(w) {
+    return new Promise(function (ok) {
+      var c = new MessageChannel(); c.port1.onmessage = function (e) { ok(e.data); };
+      setTimeout(function () { ok(null); }, 700); w.postMessage('ready?', [c.port2]);
+    });
+  }
+  async function enter() {
+    if (!('serviceWorker' in navigator)) throw new Error('private');
+    // At most three reloads in a row, so it can never loop.
+    var t = (sessionStorage.getItem('jv-tries') || '').split(' '), tries = Date.now() - t[1] < 20000 ? +t[0] : 0;
+    if (tries > 2) { sessionStorage.removeItem('jv-tries'); throw new Error('stuck'); }
+    var reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    for (var i = 0; i < 40; i++) {
+      var got = reg.active && await ask(reg.active);
+      if (got && (got === BUILD || i > 8)) { sessionStorage.setItem('jv-tries', (tries + 1) + ' ' + Date.now()); location.reload(); return; }
+      await new Promise(function (r) { setTimeout(r, 250); });
+    }
+    throw new Error('stuck');
+  }
+  function why(e) {
+    if (e && e.message === 'private') return 'This does not open in a private window. Please use a normal one.';
+    if (e && e.message === 'stuck') return 'The code is right, but the page did not open. Close this tab and open it again.';
+    if (!navigator.onLine || (e && e.name === 'TypeError')) return 'No connection. Please check the internet and try again.';
+    return 'Something went wrong. Please try again.';
+  }
+  function show() { body.classList.remove('wait', 'open'); go.disabled = false; go.textContent = 'Open'; }
 
-<div class="player" id="player" hidden></div>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
-<div class="modal" id="modal" hidden><div class="sheet" role="dialog" aria-modal="true" id="sheet"></div></div>
-<div class="celebrate" id="celebrate" hidden aria-hidden="true">
-  <div class="cel-card">
-    <svg viewBox="0 0 96 96" class="cel-check"><circle cx="48" cy="48" r="44" class="cel-ring"/><path d="M30 49 l12 12 l24 -26" class="cel-tick"/></svg>
-    <div class="cel-wave" id="celWave"></div>
-    <p class="cel-title">Clean</p>
-    <p class="cel-sub" id="celSub">Only the voice is left.</p>
-  </div>
-</div>
+  $('eye').onclick = function () {
+    var on = code.type === 'password'; code.type = on ? 'text' : 'password';
+    this.textContent = on ? 'Hide' : 'Show'; this.setAttribute('aria-pressed', on); code.focus();
+  };
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault(); say(''); if (!code.value) return;
+    go.disabled = true; go.textContent = 'Opening…'; body.classList.remove('bad');
+    var k;
+    try { k = await unlock(code.value); } catch (x) {
+      show(); void body.offsetWidth;
+      if (x && x.name === 'OperationError') { body.classList.add('bad'); say('That code is not right. Please try again.'); code.select(); } else say(why(x));
+      return;
+    }
+    body.classList.add('open');
+    try { await store('readwrite', function (s) { return s.put(k, 'key'); }); sessionStorage.removeItem('jv-tries'); await enter(); }
+    catch (x) { show(); say(why(x)); }
+  });
 
-<noscript><p class="noscript">JustVocal needs JavaScript turned on.</p></noscript>
-<script type="module" src="js/app.js"></script>
-<!-- Alfirdows: link back to the main site -->
-<script src="https://alfirdows.github.io/bar.js" defer></script>
+  // This device already has the key, but the page was opened around the worker (for example a forced reload).
+  // If the worker itself showed this page, the key no longer fits: the code was changed, so ask for the new one.
+  (async function () {
+    try {
+      if (await store('readonly', function (s) { return s.get('key'); })) { await enter(); return; }
+    } catch (x) { if (x && x.message === 'stuck') { try { await store('readwrite', function (s) { return s.delete('key'); }); } catch (y) {} } }
+    show();
+  })();
+})();
+</script>
 </body>
 </html>
