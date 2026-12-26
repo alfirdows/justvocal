@@ -39,3 +39,9 @@ export function stop() {
   pending.clear();
   chain = Promise.resolve();
 }
+
+// Closes the worker once its work is finished, which gives all its memory back to the device.
+export async function release() {
+  await chain;
+  if (worker && !pending.size) { worker.terminate(); worker = null; }
+}

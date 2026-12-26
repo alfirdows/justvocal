@@ -60,6 +60,7 @@ export async function patchItem(id, patch) {
 export async function deleteItem(id) {
   const it = await getItem(id);
   await tx('items', 'readwrite', (s) => s.delete(id));
+  await deleteBlob('h-' + id); // half-finished cleaning, if any
   if (it) for (const k of ['orig', 'clean', 'conv', 'cleanVideo', 'daf']) if (it[k]) await deleteBlob(it[k]);
 }
 

@@ -1,7 +1,7 @@
 // JustVocal — put the cleaned sound back into the video.
 // The picture is copied packet by packet (never re-encoded), so its quality is exactly the original.
 // Only the sound track is replaced. Output is written as it goes, so long videos do not fill memory.
-import { openMedia } from './media.js';
+import { openMedia, MP3_DELAY } from './media.js';
 
 let MB = null, aacReady = null;
 const mb = async () => (MB ||= await import('../vendor/mediabunny/mediabunny.min.mjs'));
@@ -14,6 +14,34 @@ async function ensureAac(M) {
   return M.canEncodeAudio('aac');
 }
 
+// Collects a file while it is written: pieces are appended in order, and the few header fixes
+// written later are applied at the end.
+export function collector() {
+  const parts = [], patches = [];
+  let size = 0;
+  return {
+    writable: new WritableStream({
+      write(chunk) {
+        let d = chunk.data.slice(), pos = chunk.position;
+        if (pos < size) {
+          const n = Math.min(d.byteLength, size - pos);
+          patches.push([pos, d.subarray(0, n)]);
+          d = d.subarray(n); pos += n;
+          if (!d.byteLength) return;
+        }
+        if (pos > size) parts.push(new Blob([new Uint8Array(pos - size)]));
+        parts.push(new Blob([d]));
+        size = pos + d.byteLength;
+      },
+    }),
+    blob(type) {
+      let b = new Blob(parts);
+      for (const [pos, d] of patches) b = new Blob([b.slice(0, pos), d, b.slice(pos + d.byteLength)]);
+      return new Blob([b], { type });
+    },
+  };
+}
+
 // videoBlob: the original file. audioBlob: the cleaned sound. Returns { blob, ext, type }.
 export async function replaceAudio(videoBlob, audioBlob, onProgress = () => {}) {
   const M = await mb();
@@ -23,26 +51,17 @@ export async function replaceAudio(videoBlob, audioBlob, onProgress = () => {}) 
   const vcodec = vt.codec;
   const dur = await input.computeDuration();
 
+  // A plain MP4 (not a fragmented one), so the Photos app and other apps accept it.
   // MP4 for the usual codecs; WebM when the picture is VP8 (which MP4 cannot hold).
   const useMp4 = ['avc', 'hevc', 'vp9', 'av1'].includes(vcodec);
-  const format = useMp4 ? new M.Mp4OutputFormat({ fastStart: 'fragmented' }) : new M.WebMOutputFormat();
+  const format = useMp4 ? new M.Mp4OutputFormat({ fastStart: false }) : new M.WebMOutputFormat();
   let acodec = null;
   if (useMp4 && await ensureAac(M)) acodec = 'aac';
   else if (await M.canEncodeAudio('opus')) acodec = 'opus';
   if (!acodec || !format.getSupportedVideoCodecs().includes(vcodec)) throw new Error('This browser cannot save this video type. The clean sound is still saved as MP3.');
 
-  // Pieces are appended in order; the few header fixes written later are applied at the end.
-  const parts = [], patches = [];
-  let size = 0;
-  const writable = new WritableStream({
-    write(chunk) {
-      const d = chunk.data.slice();
-      if (chunk.position === size) { parts.push(new Blob([d])); size += d.byteLength; }
-      else if (chunk.position > size) { parts.push(new Blob([new Uint8Array(chunk.position - size)]), new Blob([d])); size = chunk.position + d.byteLength; }
-      else patches.push([chunk.position, d]);
-    },
-  });
-  const output = new M.Output({ format, target: new M.StreamTarget(writable, { chunked: true, chunkSize: 8 * 1024 * 1024 }) });
+  const file = collector();
+  const output = new M.Output({ format, target: new M.StreamTarget(file.writable, { chunked: true, chunkSize: 8 * 1024 * 1024 }) });
   const vsrc = new M.EncodedVideoPacketSource(vcodec);
   output.addVideoTrack(vsrc, { rotation: vt.rotation });
   const asrc = new M.AudioSampleSource({ codec: acodec, bitrate: 192000 });
@@ -51,7 +70,7 @@ export async function replaceAudio(videoBlob, audioBlob, onProgress = () => {}) 
 
   const decoderConfig = await vt.getDecoderConfig();
   const sink = new M.EncodedPacketSink(vt);
-  const media = await openMedia(audioBlob);
+  const media = await openMedia(audioBlob, { skip: MP3_DELAY });
   const aIt = media.chunks(10)[Symbol.asyncIterator]();
   let aNext = (await aIt.next()).value, aTime = 0, first = true;
 
@@ -81,10 +100,5 @@ export async function replaceAudio(videoBlob, audioBlob, onProgress = () => {}) 
   await output.finalize();
   onProgress(1);
   const type = useMp4 ? 'video/mp4' : 'video/webm';
-  let blob = new Blob(parts);
-  for (const [pos, d] of patches) {
-    const end = pos + d.byteLength;
-    blob = new Blob([blob.slice(0, pos), d, end < blob.size ? blob.slice(end) : new Blob([])]);
-  }
-  return { blob: new Blob([blob], { type }), ext: useMp4 ? 'mp4' : 'webm', type };
+  return { blob: file.blob(type), ext: useMp4 ? 'mp4' : 'webm', type };
 }

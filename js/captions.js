@@ -1,6 +1,8 @@
 // JustVocal — captions from the word check: shown in time with the voice, saved as .srt,
 // or drawn onto a copy of the video. Fonts are free Google Fonts (SIL Open Font License), served from this site.
 
+import { collector } from './remux.js';
+
 const AR = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/;
 export const isRtl = (s) => AR.test(s || '');
 
@@ -129,15 +131,8 @@ export async function burnIn(videoBlob, lines, st, onProgress = () => {}) {
   const M = await import('../vendor/mediabunny/mediabunny.min.mjs');
   await Promise.all(FONTS.map((f) => document.fonts.load(`700 40px ${f[2]}`, 'Abc عربي')).concat(document.fonts.ready));
   const input = new M.Input({ source: new M.BlobSource(videoBlob), formats: M.ALL_FORMATS });
-  const parts = [], patches = [];
-  let size = 0;
-  const writable = new WritableStream({
-    write(c) {
-      const d = c.data.slice();
-      if (c.position === size) { parts.push(new Blob([d])); size += d.byteLength; } else patches.push([c.position, d]);
-    },
-  });
-  const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented' }), target: new M.StreamTarget(writable, { chunked: true }) });
+  const file = collector();
+  const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: false }), target: new M.StreamTarget(file.writable, { chunked: true }) });
   let canvas = null, g = null;
   const conv = await M.Conversion.init({
     input, output,
@@ -155,7 +150,5 @@ export async function burnIn(videoBlob, lines, st, onProgress = () => {}) {
   if (!conv.isValid) throw new Error('This browser cannot make this video.');
   conv.onProgress = (p) => onProgress(p);
   await conv.execute();
-  let blob = new Blob(parts);
-  for (const [pos, d] of patches) blob = new Blob([blob.slice(0, pos), d, blob.slice(pos + d.byteLength)]);
-  return new Blob([blob], { type: 'video/mp4' });
+  return file.blob('video/mp4');
 }

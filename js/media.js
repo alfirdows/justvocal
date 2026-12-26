@@ -41,6 +41,7 @@ async function tryMediabunny(blob) {
       // Yields native-rate planar blocks [chs, rate].
       async *raw() {
         const sink = new M.AudioSampleSink(track);
+        let first = true;
         for await (const s of sink.samples()) {
           const n = s.numberOfFrames, c = Math.min(2, s.numberOfChannels);
           const chs = [];
@@ -49,8 +50,16 @@ async function tryMediabunny(blob) {
             s.copyTo(d, { planeIndex: i, format: 'f32-planar' });
             chs.push(d);
           }
-          const rate = s.sampleRate;
+          const rate = s.sampleRate, end = Math.round((s.timestamp + n / rate) * rate);
           s.close();
+          if (first) {
+            // Keep the sound in step with the picture: drop the encoder's lead-in (before time 0),
+            // or add silence when the sound track starts later.
+            if (end <= 0) continue;
+            first = false;
+            if (end < n) { yield [toStereo(chs.map((d) => d.subarray(n - end))), rate]; continue; }
+            if (end > n) { const gap = new Float32Array(end - n); yield [[gap, gap], rate]; }
+          }
           yield [toStereo(chs), rate];
         }
       },
@@ -82,11 +91,21 @@ async function tryDecodeAll(blob) {
 // Opens a file. Returns { duration, chunks(sec) } or throws.
 // chunks(sec) yields { start, left, right } at 44.1 kHz stereo, each about `sec` seconds,
 // seamless from one part to the next.
-export async function openMedia(blob) {
+// skip: samples to drop at the start (MP3_DELAY for files made by our own MP3 encoder).
+export const MP3_DELAY = 1105;
+export async function openMedia(blob, { skip = 0 } = {}) {
   const src = (await tryMediabunny(blob)) || (await tryDecodeAll(blob));
   if (!src) throw new Error('decode');
+  async function* raw() {
+    let left = skip;
+    for await (const [chs, r] of src.raw()) {
+      const n = Math.min(left, chs[0].length);
+      left -= n;
+      if (n < chs[0].length) yield [n ? chs.map((c) => c.subarray(n)) : chs, r];
+    }
+  }
   return {
-    duration: src.duration,
+    duration: Math.max(0.01, src.duration - skip / SR),
     async *chunks(sec = 30) {
       const P = 2048; // context samples kept on each side when resampling
       let bufL = [], bufR = [], have = 0, rate = SR, pos = 0, prevTail = null;
@@ -113,7 +132,7 @@ export async function openMedia(blob) {
         pos += left.length;
         return out;
       };
-      for await (const [chs, r] of src.raw()) {
+      for await (const [chs, r] of raw()) {
         if (r !== rate && have) { const o = await flush(true); if (o) yield o; prevTail = null; }
         rate = r;
         bufL.push(chs[0]); bufR.push(chs[1]); have += chs[0].length;
