@@ -1,0 +1,2 @@
+# GitHub Pages leaves out folders that start with "_", so the app's own files are never on the website.
+exclude: [README.md]
