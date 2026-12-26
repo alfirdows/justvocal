@@ -65,16 +65,26 @@ async function tag(id, { audio, win = 4, hop = 2 }) {
 }
 
 // ---------------- Music remover (MDX-Net vocal model) ----------------
-let sep = null, sepEP = null;
-async function getSeparator(id) {
+// The model reads any length of sound at once. A shorter window needs far less memory:
+// about 980 MB for 256 frames, about 270 MB for 64, with the same result to the ear.
+// lite 0: full size (computers). 1: phones. 2: smallest, used after the phone closed the page.
+const SIZES = [{ dimT: 256, margin: 3 }, { dimT: 64, margin: 8 }, { dimT: 32, margin: 3 }];
+let sep = null, sepEP = null, sepT = 0;
+async function getSeparator(id, lite) {
   await initOrt(id);
+  const { dimT } = SIZES[lite];
+  if (sep && sepT !== dimT) { await sep.release(); sep = null; }
   if (!sep) {
     const bytes = await loadAsset('separator', (p) => post(id, 'download', { what: 'Music remover', p }));
-    const tries = (await hasWebGPU()) ? [['webgpu'], ['wasm']] : [['wasm']];
+    const tries = !lite && (await hasWebGPU()) ? [['webgpu'], ['wasm']] : [['wasm']];
     let err;
     for (const eps of tries) {
       try {
-        sep = await ort.InferenceSession.create(bytes, { executionProviders: eps, graphOptimizationLevel: 'all' });
+        sep = await ort.InferenceSession.create(bytes, {
+          executionProviders: eps, graphOptimizationLevel: 'all', freeDimensionOverrides: { t: dimT },
+          ...(lite ? { enableCpuMemArena: false, enableMemPattern: false } : {}),
+        });
+        sepT = dimT;
         sepEP = eps[0];
         break;
       } catch (e) { err = e; }
@@ -85,10 +95,11 @@ async function getSeparator(id) {
 }
 
 // left/right: Float32Array at 44.1 kHz. Returns vocals [left, right] of the same length.
-async function separate(id, { left, right, extra = false }) {
-  const s = await getSeparator(id);
-  const spec = new MdxSpec();
-  const n = left.length, chunk = spec.chunk, trim = spec.nFft / 2, gen = chunk - 2 * trim;
+async function separate(id, { left, right, extra = false, lite = 0 }) {
+  const s = await getSeparator(id, lite);
+  const { dimT, margin } = SIZES[lite];
+  const spec = new MdxSpec({ dimT });
+  const n = left.length, chunk = spec.chunk, trim = margin * spec.hop, gen = chunk - 2 * trim;
   const pad = gen - (n % gen);
   const total = n + pad;
   const runs = total / gen;
@@ -129,7 +140,7 @@ async function separate(id, { left, right, extra = false }) {
 
 // ---------------- Words with timestamps (Whisper) ----------------
 let asr = null;
-async function getAsr(id, model, local) {
+async function getAsr(id, model, local, lite) {
   await initOrt(id);
   if (!asr) {
     const T = await import('../vendor/transformers/transformers.web.min.js');
@@ -138,7 +149,7 @@ async function getAsr(id, model, local) {
     T.env.allowLocalModels = !!local;
     T.env.localModelPath = new URL('../models/', import.meta.url).pathname; // must be a path, not a full URL
     T.env.allowRemoteModels = !local;
-    const gpu = await hasWebGPU();
+    const gpu = !lite && await hasWebGPU(); // the small version on phones
     const progress_callback = (e) => {
       if (e.status === 'progress' && e.total) post(id, 'download', { what: 'Word checker', p: e.loaded / e.total, file: e.file });
     };
@@ -165,8 +176,8 @@ async function detectLang(p, audio) {
 }
 
 // One part (up to 30 s, 16 kHz mono). lang: a code, or 'auto' to detect it.
-async function transcribe(id, { audio, model, local, lang = 'auto', offset = 0 }) {
-  const p = await getAsr(id, model, local);
+async function transcribe(id, { audio, model, local, lang = 'auto', offset = 0, lite = 0 }) {
+  const p = await getAsr(id, model, local, lite);
   if (!T) T = await import('../vendor/transformers/transformers.web.min.js');
   let used = lang === 'auto' ? await detectLang(p, audio) : lang;
   let words = true, r;

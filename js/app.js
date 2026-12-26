@@ -23,12 +23,12 @@ const state = { items: [], q: '', jobs: new Map(), playing: null, settings: {}, 
 
 // ---------------- toast ----------------
 let toastT;
-function toast(msg) {
+function toast(msg, ms = 3200) {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastT);
-  toastT = setTimeout(() => t.classList.remove('show'), 3200);
+  toastT = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 // ---------------- modal ----------------
@@ -75,6 +75,7 @@ function rowHtml(it) {
   if (it.words && it.words.beeped) sub.push(`<span>${t('wordsBeeped', { n: it.words.beeped })}</span>`);
   let act = '';
   if (it.status === 'needs' && !state.jobs.has(it.id)) act = `<button class="btn sm" data-act="clean">${icon('sparkles')}${t('Clean now')}</button>`;
+  if (playable) act = `<button class="icon-btn" data-act="save" aria-label="${esc(t('Save to device'))}">${icon('download')}</button>`;
   if (it.status === 'blocked' || it.status === 'error') act = `<button class="btn quiet sm" data-act="why">${t('Why?')}</button>`;
   return `<li class="row ${isPlaying ? 'playing' : ''}" data-id="${esc(it.id)}">
     <button class="thumb ${playable ? 'play' : it.status === 'clean' ? '' : 'locked'}" data-act="${playable ? 'play' : 'why'}" aria-label="${playable ? 'Play' : 'Why is this locked?'} ${esc(it.name)}">${icon(thumbIc)}</button>
@@ -160,7 +161,7 @@ function wordsTask(id) {
 }
 function cleanTask(id, opts = {}) {
   return async () => {
-    jobUpdate(id, { visible: true, stage: 'Starting', short: 'Cleaning', p: 0, hint: 'keepOpen' });
+    jobUpdate(id, { visible: true, stage: 'Starting', short: 'Cleaning', p: 0, hint: isIOS ? 'keepOnScreen' : 'keepOpen' });
     renderList();
     try {
       const r = await pipe.clean(id, (m) => jobUpdate(id, { stage: m.stage, p: m.p, eta: m.eta ?? null }), opts);
@@ -207,8 +208,11 @@ function audioEl() {
   }
   return audio;
 }
+// Must run inside the tap itself: iPhone keeps the sound off when it is switched on later.
 function setupGraph() {
-  if (actx) return;
+  // Plays even when the iPhone's silent switch is on, like any music or video app.
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older phones */ }
+  if (actx) { if (actx.state !== 'running') actx.resume().catch(() => {}); return; }
   const AC = window.AudioContext || window.webkitAudioContext;
   actx = new AC();
   srcNode = actx.createMediaElementSource(audioEl());
@@ -230,6 +234,8 @@ async function play(id) {
   if (it.flags && it.flags.femaleSinging && !it.flagAck) { femaleSingingPrompt(it); return; }
   const a = audioEl();
   a.pause();
+  const showVideo = it.kind === 'video' && (!!it.cleanVideo || (!it.clean && !it.conv));
+  if (!showVideo) setupGraph();
   if (curUrl) URL.revokeObjectURL(curUrl);
   const key = (state.dafOn && it.daf && !it.cleanVideo) ? it.daf : it.cleanVideo || it.clean || it.conv || it.orig;
   const blob = await store.loadBlob(key, it.cleanVideo ? it.cleanVideoType : it.clean ? it.cleanType : it.conv ? it.convType : it.type);
@@ -237,12 +243,12 @@ async function play(id) {
   state.playing = it;
   trim = null;
   studioOn = it.cleaned ? state.settings.studio : false;
-  const showVideo = it.kind === 'video' && (!!it.cleanVideo || (!it.clean && !it.conv));
+  const startAt = it.position && it.position < (it.duration || 0) - 2 ? it.position : 0;
   renderPlayer(showVideo);
   if (showVideo) {
     videoEl = $('#plVideo');
     videoEl.src = curUrl;
-    videoEl.currentTime = it.position || 0;
+    videoEl.currentTime = startAt;
     videoEl.playbackRate = state.settings.speed || 1;
     videoEl.play().catch(() => {});
     renderList();
@@ -251,10 +257,8 @@ async function play(id) {
   videoEl = null;
   a.src = curUrl;
   a.playbackRate = state.settings.speed || 1;
-  a.currentTime = it.position && it.position < (it.duration || 0) - 2 ? it.position : 0;
-  setupGraph();
+  a.currentTime = startAt;
   routeStudio();
-  if (actx.state === 'suspended') actx.resume();
   try { await a.play(); } catch { /* user can tap play */ }
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: it.name, artist: 'JustVocal' });
@@ -268,7 +272,7 @@ async function play(id) {
 const media = () => videoEl || audioEl();
 function togglePlay() {
   const m = media();
-  if (m.paused) { if (actx && actx.state === 'suspended') actx.resume(); m.play(); } else m.pause();
+  if (m.paused) { if (!videoEl) setupGraph(); m.play(); } else m.pause();
 }
 function syncPlayBtn() {
   const b = $('#plPlay');
@@ -296,12 +300,12 @@ function renderPlayer(showVideo) {
   const it = state.playing;
   const p = $('#player');
   if (!it) { p.hidden = true; p.innerHTML = ''; return; }
-  const notices = [];
+  const notes = [];
   if (it.notice && it.notice.femaleSpeech && !state.settings.hideFemaleNote) {
-    notices.push(`<div class="notice" id="fsNote">${icon('info')}<span>${esc(t('Woman’s voice note'))}</span><button class="btn quiet sm" data-pl="hideNote">${t('OK')}</button></div>`);
+    notes.push(`<div class="notice" id="fsNote">${icon('info')}<span>${esc(t('Woman’s voice note'))}</span><button class="btn quiet sm" data-pl="hideNote">${t('OK')}</button></div>`);
   }
   if (it.words && it.words.beeped) {
-    notices.push(`<div class="notice teal">${icon('shield-check')}<span>${t('beepedNote', { n: it.words.beeped })} ${notices().swear.ev}</span></div>`);
+    notes.push(`<div class="notice teal">${icon('shield-check')}<span>${t('beepedNote', { n: it.words.beeped })} ${notices().swear.ev}</span></div>`);
   }
   const speed = state.settings.speed || 1;
   p.innerHTML = `<div class="pl">
@@ -324,7 +328,7 @@ function renderPlayer(showVideo) {
       </div>
     </div>
     <div id="trimBar"></div>
-    ${notices.join('')}
+    ${notes.join('')}
   </div>`;
   p.hidden = false;
   if (!showVideo) {
@@ -485,14 +489,14 @@ $('#player').addEventListener('click', async (e) => {
 });
 
 // A real download to the device (Files / Downloads), never just opening the audio in a tab.
-const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isIOS = pipe.isIOS;
 async function downloadBlob(blob, name) {
-  const file = new File([blob], name, { type: 'application/octet-stream' });
-  // iPhone/iPad (especially the installed app): the Share sheet has "Save to Files".
-  if (isIOS && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  // iPhone/iPad: the Share sheet has "Save Video" (Photos) and "Save to Files". It needs the real file type.
+  const shared = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+  if (isIOS && navigator.canShare && navigator.canShare({ files: [shared] })) {
+    try { await navigator.share({ files: [shared] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
   }
-  const u = URL.createObjectURL(file);
+  const u = URL.createObjectURL(new File([blob], name, { type: 'application/octet-stream' }));
   const a = Object.assign(document.createElement('a'), { href: u, download: name, rel: 'noopener' });
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 60000);
@@ -501,6 +505,14 @@ async function downloadBlob(blob, name) {
 const safeName = (s) => s.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'JustVocal';
 
 function saveMenu(it) {
+  // Files are read now, because iPhone only opens the Share sheet right after a tap.
+  const get = (key, type) => { const p = store.loadBlob(key, type); p.catch(() => {}); return p; };
+  const ready = {
+    orig: it.kind === 'video' && !it.clean && get(it.orig, it.type),
+    daf: it.daf && get(it.daf, 'audio/mpeg'),
+    cv: it.cleanVideo && get(it.cleanVideo, it.cleanVideoType),
+    mp3: (it.clean || /mpeg|mp3/.test(it.type)) && get(it.clean || it.orig, 'audio/mpeg'),
+  };
   openModal(`<h3>${t('Save to device')}</h3><p>${esc(it.name)}</p>
     <div class="menu">
       <button class="btn ghost" data-dl="mp3">${icon('download')}${t('Download as MP3')}</button>
@@ -510,13 +522,13 @@ function saveMenu(it) {
     </div>`, (s) => s.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-dl]');
     if (!b) return;
-    if (b.dataset.dl === 'orig') downloadBlob(await store.loadBlob(it.orig, it.type), it.fileName);
-    else if (b.dataset.dl === 'daf') downloadBlob(await store.loadBlob(it.daf, 'audio/mpeg'), safeName(it.name) + ' (daf).mp3');
-    else if (b.dataset.dl === 'cv') downloadBlob(await store.loadBlob(it.cleanVideo, it.cleanVideoType), safeName(it.name) + '.' + (it.cleanVideoExt || 'mp4'));
+    if (b.dataset.dl === 'orig') await downloadBlob(await ready.orig, it.fileName);
+    else if (b.dataset.dl === 'daf') await downloadBlob(await ready.daf, safeName(it.name) + ' (daf).mp3');
+    else if (b.dataset.dl === 'cv') await downloadBlob(await ready.cv, safeName(it.name) + '.' + (it.cleanVideoExt || 'mp4'));
     else {
       const name = safeName(it.name) + '.mp3';
-      if (it.clean || /mpeg|mp3/.test(it.type)) {
-        await downloadBlob(await store.loadBlob(it.clean || it.orig), name);
+      if (ready.mp3) {
+        await downloadBlob(await ready.mp3, name);
       } else {
         closeModal();
         jobUpdate(it.id, { visible: true, stage: 'Converting to MP3', p: 0, short: 'Converting' });
@@ -707,6 +719,7 @@ $('#list').addEventListener('click', (e) => {
   const act = b.dataset.act;
   if (act === 'play') play(id);
   else if (act === 'clean') enqueue(cleanTask(id));
+  else if (act === 'save') saveMenu(it);
   else if (act === 'why') { if (it.status === 'checking' || state.jobs.has(id)) toast(t('Still working on this file…')); else showWhy(it); }
   else if (act === 'more') moreMenu(it);
 });
@@ -853,6 +866,38 @@ addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files.len
 addEventListener('scroll', () => $('.top').classList.toggle('scrolled', scrollY > 4), { passive: true });
 addEventListener('pagehide', () => { if (state.playing) savePos(media().currentTime); });
 
+// Notes whether the page is on screen. If it was on screen last time and never said goodbye,
+// the phone closed it (not enough memory), so the work continues with a lighter setting.
+const mark = (v) => { try { localStorage.setItem('jv-open', v); } catch { /* private mode */ } };
+let crashed = false;
+try { crashed = localStorage.getItem('jv-open') === '1'; } catch { /* private mode */ }
+mark(document.hidden ? '0' : '1');
+document.addEventListener('visibilitychange', () => mark(document.hidden ? '0' : '1'));
+addEventListener('pagehide', () => mark('0'));
+addEventListener('pageshow', () => mark(document.hidden ? '0' : '1'));
+
+// Continues work that was cut off when the page closed. Never loops: after three closings it stops and says so.
+async function resumeWork() {
+  for (const it of state.items) {
+    if (it.status === 'checking') {
+      const crashes = (it.crashes || 0) + (crashed ? 1 : 0);
+      await store.patchItem(it.id, crashes > 1 ? { status: 'error', reason: 'decode', crashes: 0 } : { crashes });
+      if (crashes <= 1) enqueue(checkTask(it.id));
+    }
+    if (it.status === 'cleaning') {
+      const crashes = (it.crashes || 0) + (crashed ? 1 : 0);
+      if (crashes > 2) {
+        await store.patchItem(it.id, { status: 'needs', crashes: 2, half: null });
+        toast(t('tooHeavy'), 9000);
+      } else {
+        await store.patchItem(it.id, { crashes });
+        if (crashed) toast(t('continuing'), 7000);
+        enqueue(cleanTask(it.id, { extra: !!it.runExtra, resume: true }));
+      }
+    }
+  }
+}
+
 async function takeShared() {
   // Files shared from other apps arrive through the service worker.
   if (!location.search.includes('shared=1') || !('caches' in window)) return;
@@ -877,10 +922,7 @@ async function takeShared() {
   await loadSettings();
   await refresh();
   // Resume anything left unfinished (for example the tab was closed mid-check).
-  for (const it of state.items) {
-    if (it.status === 'checking') enqueue(checkTask(it.id));
-    if (it.status === 'cleaning') await store.patchItem(it.id, { status: 'needs' });
-  }
+  await resumeWork();
   await refresh();
   takeShared();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
