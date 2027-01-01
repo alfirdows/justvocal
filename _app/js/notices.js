@@ -26,9 +26,9 @@ const N = {
     swear: { ev: `The Prophet ${PBUH} taught that a believer does not insult, curse, or speak in a crude or shameful way (${h('tirmidhi:1977', "Jami' at-Tirmidhi 1977")}, graded hasan).` },
     daf: {
       title: 'Daf version (optional)',
-      body: 'This adds a plain daf on the song\u2019s own beat: one daf hit for each drum hit of the original, nothing more. No melody and no other instrument.',
-      ev: `The narrations about the daf are about girls and women at Eid and at weddings. Two girls played the daf in the Prophet\u2019s ${PBUH} house on the days of Eid, and he said to leave them (${h('bukhari:987', 'Sahih al-Bukhari 987')}). Girls played the daf at a wedding he attended (${h('bukhari:5147', 'Sahih al-Bukhari 5147')}). He said that the daf and announcing it are what separate a lawful marriage from an unlawful one (${h('nasai:3369', "Sunan an-Nasa'i 3369")}, ${h('ibnmajah:1896', 'Sunan Ibn Majah 1896')}, hasan).`,
-      close: 'So, as a gentle reminder: if you are a woman, you may use the daf version. Many scholars advise men to keep to the voice only. The clean voice stays the default.',
+      body: 'This adds a plain daf on the song\u2019s own beat: one daf hit for each beat of the original, nothing more. No melody and no other instrument.',
+      ev: `Two girls played the daf in the Prophet\u2019s ${PBUH} house on the days of Eid, and he said to leave them (${h('bukhari:987', 'Sahih al-Bukhari 987')}). Girls played the daf at a wedding he attended (${h('bukhari:5147', 'Sahih al-Bukhari 5147')}). He said that the daf and announcing it are what separate a lawful marriage from an unlawful one (${h('nasai:3369', "Sunan an-Nasa'i 3369")}, ${h('ibnmajah:1896', 'Sunan Ibn Majah 1896')}, hasan).`,
+      close: 'In these narrations, the daf was played by women and girls, on Eid and at weddings. Scholars differ on using it beyond that, so choose what your heart is at ease with before Allah. The voice alone stays the default.',
       none: 'No beat was found in the original, so there is nothing for the daf to follow.',
     },
     decode: { title: 'This file could not be opened', body: 'Your browser could not read this file. It may be damaged, protected, or an older file type. Saving it as MP3 or MP4 usually helps.' },
@@ -63,8 +63,8 @@ const N = {
     daf: {
       title: 'نسخة الدف (اختيارية)',
       body: 'تضيف دفًّا بسيطًا على إيقاع الأغنية نفسه: ضربة دف مكان كل ضربة طبل في الأصل، لا أكثر. بلا لحن ولا آلة أخرى.',
-      ev: `الروايات في الدف جاءت في الجواري والنساء في العيد والعرس. ضربت جاريتان بالدف في بيت النبي ${PBUH} في أيام العيد فقال: «دعهما» (${h('bukhari:987', 'صحيح البخاري ٩٨٧')}). وضربت الجواري بالدف في عرس حضره (${h('bukhari:5147', 'صحيح البخاري ٥١٤٧')}). وقال: «فَصْلُ مَا بَيْنَ الْحَلاَلِ وَالْحَرَامِ الدُّفُّ وَالصَّوْتُ فِي النِّكَاحِ» (${h('nasai:3369', 'سنن النسائي ٣٣٦٩')}، ${h('ibnmajah:1896', 'سنن ابن ماجه ١٨٩٦')}، حسن).`,
-      close: 'فتذكير لطيف: إن كنتِ امرأة فلكِ استعمال نسخة الدف. وينصح كثير من العلماء الرجال بالاكتفاء بالصوت. ويبقى الصوت النظيف هو الأصل.',
+      ev: `ضربت جاريتان بالدف في بيت النبي ${PBUH} في أيام العيد فقال: «دعهما» (${h('bukhari:987', 'صحيح البخاري ٩٨٧')}). وضربت الجواري بالدف في عرس حضره (${h('bukhari:5147', 'صحيح البخاري ٥١٤٧')}). وقال: «فَصْلُ مَا بَيْنَ الْحَلاَلِ وَالْحَرَامِ الدُّفُّ وَالصَّوْتُ فِي النِّكَاحِ» (${h('nasai:3369', 'سنن النسائي ٣٣٦٩')}، ${h('ibnmajah:1896', 'سنن ابن ماجه ١٨٩٦')}، حسن).`,
+      close: 'في هذه الروايات كان الدف للنساء والجواري في العيد والعرس. واختلف العلماء فيما سوى ذلك، فاختر ما يطمئن إليه قلبك أمام الله. ويبقى الصوت وحده هو الأصل.',
       none: 'لم يُعثر على إيقاع في الأصل، فلا شيء يتبعه الدف.',
     },
     decode: { title: 'تعذّر فتح هذا الملف', body: 'لم يستطع المتصفح قراءة هذا الملف. قد يكون تالفًا أو محميًا.' },
@@ -96,6 +96,13 @@ const N = {
       note: 'آواز کی پہچان ایک محتاط اندازہ ہے۔ بچوں اور بلند آواز مردوں میں غلطی ہو سکتی ہے۔',
     },
     swear: { ev: `«مومن طعنہ دینے والا، لعنت کرنے والا، فحش گو اور بدزبان نہیں ہوتا» (${h('tirmidhi:1977', 'جامع ترمذی ۱۹۷۷')}، حسن)۔` },
+    daf: {
+      title: 'دف والا ورژن (اختیاری)',
+      body: 'یہ گانے کی اپنی تال پر ایک سادہ دف شامل کرتا ہے: اصل کی ہر ضرب کی جگہ دف کی ایک ضرب، اس سے زیادہ کچھ نہیں۔ نہ کوئی دھن، نہ کوئی اور ساز۔',
+      ev: `عید کے دنوں میں نبی ${PBUH} کے گھر میں دو لڑکیوں نے دف بجایا تو آپ نے فرمایا کہ انہیں رہنے دو (${h('bukhari:987', 'صحیح بخاری 987')})۔ ایک شادی میں جہاں آپ تشریف لائے، لڑکیوں نے دف بجایا (${h('bukhari:5147', 'صحیح بخاری 5147')})۔ آپ نے بتایا کہ دف اور اعلان ہی حلال نکاح کو حرام سے الگ کرتے ہیں (${h('nasai:3369', 'سنن نسائی 3369')}، ${h('ibnmajah:1896', 'سنن ابن ماجہ 1896')}، حسن)۔`,
+      close: 'ان روایات میں دف عورتوں اور لڑکیوں نے عید اور شادی میں بجایا۔ اس سے آگے اس کے استعمال میں علماء کا اختلاف ہے، اس لیے وہی چنیں جس پر اللہ کے سامنے آپ کا دل مطمئن ہو۔ صرف آواز ہی اصل انتخاب رہتی ہے۔',
+      none: 'اصل میں کوئی تال نہیں ملی، اس لیے دف کے لیے کچھ نہیں۔',
+    },
     decode: { title: 'یہ فائل نہیں کھل سکی', body: 'براؤزر اس فائل کو نہیں پڑھ سکا۔ ہو سکتا ہے یہ خراب یا محفوظ شدہ ہو۔' },
     about: [
       'سب کچھ آپ کے اپنے فون یا کمپیوٹر پر ہوتا ہے۔ آپ کی فائلیں کبھی اپ لوڈ نہیں ہوتیں۔ AI ٹولز ایک بار ڈاؤن لوڈ ہوتے ہیں، پھر انٹرنیٹ کے بغیر چلتے ہیں۔ استعمال، فائل کے سائز یا لمبائی کی کوئی حد نہیں۔',
@@ -125,6 +132,13 @@ const N = {
       note: 'La détection de la voix est une estimation prudente. Les enfants et les voix d’hommes aiguës peuvent être confondus.',
     },
     swear: { ev: `Le Prophète ${PBUH} a enseigné que le croyant n’insulte pas, ne maudit pas et ne parle pas de façon vulgaire ou indécente (${h('tirmidhi:1977', "Jami' at-Tirmidhi 1977")}, hasan).` },
+    daf: {
+      title: 'Version daf (facultative)',
+      body: 'Ajoute un simple daf sur le rythme même du chant : un coup de daf pour chaque frappe de l’original, rien de plus. Ni mélodie, ni autre instrument.',
+      ev: `Deux jeunes filles jouaient du daf dans la maison du Prophète ${PBUH} les jours de l’Aïd, et il a dit de les laisser (${h('bukhari:987', 'Sahih al-Bukhari 987')}). Des jeunes filles ont joué du daf à un mariage auquel il assistait (${h('bukhari:5147', 'Sahih al-Bukhari 5147')}). Il a dit que le daf et l’annonce distinguent le mariage licite de l’illicite (${h('nasai:3369', "Sunan an-Nasa'i 3369")}, ${h('ibnmajah:1896', 'Sunan Ibn Majah 1896')}, hasan).`,
+      close: 'Dans ces récits, le daf était joué par des femmes et des jeunes filles, à l’Aïd et aux mariages. Les savants divergent sur son usage au-delà : choisissez donc ce qui met votre cœur en paix devant Allah. La voix seule reste le choix par défaut.',
+      none: 'Aucun rythme trouvé dans l’original : le daf n’a rien à suivre.',
+    },
     decode: { title: 'Ce fichier n’a pas pu être ouvert', body: 'Votre navigateur n’a pas pu lire ce fichier. Il est peut-être endommagé ou protégé.' },
     about: [
       'Tout se passe sur votre propre téléphone ou ordinateur. Vos fichiers ne sont jamais envoyés. Les outils d’IA se téléchargent une fois puis fonctionnent hors ligne. Aucune limite d’utilisation, de taille ou de durée.',

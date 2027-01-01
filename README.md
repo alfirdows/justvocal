@@ -1,6 +1,6 @@
 # JustVocal (owner only)
 
-Not offered to the public for now. The page at https://alfirdows.github.io/justvocal/ asks for the owner's code.
+Not offered to the public for now. The page at https://alfirdows.github.io/justvocal/ shows "Coming soon" and opens only with the owner's code or private link (the address with `#open=` and the code).
 
 - `_app/` the app itself. Edit it here.
 - `_lock/` the lock: `gate.html` (the page that asks for the code), `sw.js` (opens the encrypted files on an unlocked device), `build.mjs` (makes everything the website serves).
