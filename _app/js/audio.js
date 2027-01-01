@@ -1,4 +1,4 @@
-// JustVocal — audio helpers: decode, resample, waveform, MP3/WAV, Studio Voice.
+// JustVocal — audio helpers: decode, resample, waveform, MP3/WAV, voice gate.
 
 const OAC = self.OfflineAudioContext || self.webkitOfflineAudioContext;
 
@@ -65,37 +65,58 @@ export function encodeWav(channels, sampleRate) {
   return new Blob([buf], { type: 'audio/wav' });
 }
 
-// MP3 in a background worker. kbps 128 or 192.
-export function encodeMp3(left, right, sampleRate, kbps = 192, onProgress) {
-  return new Promise((resolve, reject) => {
-    const w = new Worker(new URL('./mp3.worker.js', import.meta.url), { type: 'module' });
-    w.onmessage = (e) => {
-      if (e.data.type === 'progress') onProgress && onProgress(e.data.p);
-      else if (e.data.type === 'done') { w.terminate(); resolve(e.data.blob); }
-      else if (e.data.type === 'error') { w.terminate(); reject(new Error(e.data.message)); }
-    };
-    w.onerror = (e) => { w.terminate(); reject(new Error(e.message || 'MP3 encoder failed')); };
-    const l = new Float32Array(left), r = new Float32Array(right);
-    w.postMessage({ left: l, right: r, sampleRate, kbps }, [l.buffer, r.buffer]);
-  });
-}
-
-// Streaming MP3: push blocks as they are ready; nothing waits in memory but the MP3 bytes.
+// Streaming MP3 (best quality, 320 kbps): push blocks as they are ready. Every frame of the file
+// stands on its own, so a file cut off in the middle can be continued without a seam.
+export const MP3_KBPS = 320;
+const FRAME = 1152, WARM = 4, TAIL = 12 * FRAME;
 export class Mp3Stream {
-  constructor(sampleRate, kbps = 192) {
+  // from: { pieces, frames, samples, tail } of a stream that was cut off (see state()).
+  constructor(sampleRate, from = null) {
     this.w = new Worker(new URL('./mp3.worker.js', import.meta.url), { type: 'module' });
     this.q = [];
     this.w.onmessage = (e) => { const r = this.q.shift(); if (!r) return; e.data.type === 'error' ? r[1](new Error(e.data.message)) : r[0](e.data); };
     this.w.onerror = (e) => { for (const r of this.q) r[1](new Error(e.message || 'MP3 encoder failed')); this.q = []; };
-    this.ready = this._send({ op: 'init', sampleRate, kbps });
+    this.pieces = from ? [...from.pieces] : [];
+    this.frames = from ? from.frames : 0;
+    this.samples = from ? from.samples : 0;
+    this.tail = from ? from.tail : null;
+    this.ready = this._start(sampleRate, from);
+  }
+  async _start(sampleRate, from) {
+    await this._send({ op: 'init', sampleRate, kbps: MP3_KBPS, skip: from ? WARM : 0 });
+    if (!from) return;
+    // Feed the last moments again so the encoder is warmed up; the frames already saved are skipped.
+    const at = (from.frames - WARM) * FRAME - (from.samples - from.tail[0].length);
+    if (at < 0) throw new Error('Cannot continue this file.');
+    await this._add(from.tail[0].slice(at), from.tail[1].slice(at));
   }
   _send(msg, transfer = []) { return new Promise((res, rej) => { this.q.push([res, rej]); this.w.postMessage(msg, transfer); }); }
+  async _add(l, r) {
+    const d = await this._send({ op: 'push', left: l, right: r }, [l.buffer, r.buffer]);
+    const piece = new Blob([d.bytes], { type: 'audio/mpeg' });
+    this.pieces.push(piece);
+    this.frames += d.frames;
+    return piece;
+  }
+  // Resolves to the MP3 bytes this block added.
   async push(left, right) {
     await this.ready;
     const l = new Float32Array(left), r = new Float32Array(right);
-    return this._send({ op: 'push', left: l, right: r }, [l.buffer, r.buffer]);
+    this.samples += l.length;
+    if (l.length >= TAIL) this.tail = [l.slice(-TAIL), r.slice(-TAIL)];
+    else {
+      const join = (t, x) => { const o = new Float32Array((t ? t.length : 0) + x.length); if (t) o.set(t); o.set(x, t ? t.length : 0); return o.slice(-TAIL); };
+      this.tail = [join(this.tail && this.tail[0], l), join(this.tail && this.tail[1], r)];
+    }
+    return this._add(l, r);
   }
-  async end() { await this.ready; const d = await this._send({ op: 'end' }); this.w.terminate(); return d.blob; }
+  state() { return { frames: this.frames, samples: this.samples, tail: this.tail }; }
+  async end() {
+    await this.ready;
+    const d = await this._send({ op: 'end' });
+    this.w.terminate();
+    return new Blob([...this.pieces, d.bytes], { type: 'audio/mpeg' });
+  }
   abort() { this.w.terminate(); }
 }
 
@@ -114,52 +135,6 @@ export function spliceRanges(orig, cleaned, ranges, sampleRate) {
     }
   }
   return out;
-}
-
-// ---------- Studio Voice: warm EQ, gentle compression, soft room, wider stereo ----------
-function roomImpulse(ctx, seconds = 1.6) {
-  const len = Math.floor(ctx.sampleRate * seconds);
-  const ir = ctx.createBuffer(2, len, ctx.sampleRate);
-  let seed = 12345;
-  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 * 2 - 1; };
-  for (let c = 0; c < 2; c++) {
-    const d = ir.getChannelData(c);
-    let lp = 0;
-    const pre = Math.floor(0.018 * ctx.sampleRate);
-    for (let i = pre; i < len; i++) {
-      const t = (i - pre) / ctx.sampleRate;
-      lp = lp * 0.6 + rnd() * 0.4; // darker tail
-      d[i] = lp * Math.exp(-t * 3.2);
-    }
-  }
-  return ir;
-}
-
-export function studioChain(ctx) {
-  const input = ctx.createGain();
-  const hp = Object.assign(ctx.createBiquadFilter(), { type: 'highpass' }); hp.frequency.value = 75;
-  const warm = Object.assign(ctx.createBiquadFilter(), { type: 'lowshelf' }); warm.frequency.value = 220; warm.gain.value = 2;
-  const pres = Object.assign(ctx.createBiquadFilter(), { type: 'peaking' }); pres.frequency.value = 3200; pres.Q.value = 0.8; pres.gain.value = 2.5;
-  const air = Object.assign(ctx.createBiquadFilter(), { type: 'highshelf' }); air.frequency.value = 10000; air.gain.value = 1.5;
-  const comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -22; comp.ratio.value = 3; comp.knee.value = 8; comp.attack.value = 0.01; comp.release.value = 0.2;
-  const dry = ctx.createGain(); dry.gain.value = 0.9;
-  const verb = ctx.createConvolver(); verb.buffer = roomImpulse(ctx);
-  const wet = ctx.createGain(); wet.gain.value = 0.16;
-  // Wider stereo: a slightly delayed copy on each side (Haas effect), kept quiet.
-  const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
-  const dL = ctx.createDelay(0.05), dR = ctx.createDelay(0.05);
-  dL.delayTime.value = 0.011; dR.delayTime.value = 0.017;
-  const gL = ctx.createGain(), gR = ctx.createGain(); gL.gain.value = 0.14; gR.gain.value = 0.14;
-  const out = ctx.createGain(); out.gain.value = 1.05;
-  input.connect(hp); hp.connect(warm); warm.connect(pres); pres.connect(air); air.connect(comp);
-  comp.connect(dry); dry.connect(out);
-  comp.connect(verb); verb.connect(wet); wet.connect(out);
-  comp.connect(split);
-  split.connect(dL, 0); split.connect(dR, 1);
-  dL.connect(gR); dR.connect(gL); // cross-feed delayed copies
-  gL.connect(merge, 0, 0); gR.connect(merge, 0, 1); merge.connect(out);
-  return { input, output: out };
 }
 
 // ---------------- Voice gate ----------------

@@ -4,7 +4,6 @@ import * as store from './store.js';
 import * as pipe from './pipeline.js';
 import { notices, notice } from './notices.js';
 import { t, setLang, getLang, guessLang, applyStatic, UI_LANGS } from './i18n.js';
-import { studioChain } from './audio.js';
 import * as cap from './captions.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -19,7 +18,7 @@ const fmtEta = (s) => (s == null ? '' : s < 60 ? t('lessMin') : t('aboutMin', { 
 // Stage names come from the pipeline in English; show them in the app language.
 const tStage = (s) => { const m = /^Getting ready \((.*), first time only\)$/.exec(s || ''); return m ? t('gettingReady', { what: t(m[1]) }) : t(s || 'Starting'); };
 
-const state = { items: [], q: '', jobs: new Map(), playing: null, settings: {}, forceClean: new Set() };
+const state = { items: [], q: '', jobs: new Map(), playing: null, settings: {} };
 
 // ---------------- toast ----------------
 let toastT;
@@ -73,6 +72,7 @@ function rowHtml(it) {
   if (it.kind === 'video') sub.push(`<span>${t('Video')}</span>`);
   if (it.flags && it.flags.femaleSinging && it.status === 'clean') sub.push(`<span class="badge b-flag">${icon('info')}${t('Woman singing')}</span>`);
   if (it.words && it.words.beeped) sub.push(`<span>${t('wordsBeeped', { n: it.words.beeped })}</span>`);
+  if (it.status === 'clean' && it.words && !it.words.checked) sub.push(`<span>${t('Words not checked')}</span>`);
   let act = '';
   if (it.status === 'needs' && !state.jobs.has(it.id)) act = `<button class="btn sm" data-act="clean">${icon('sparkles')}${t('Clean now')}</button>`;
   if (playable) act = `<button class="icon-btn" data-act="save" aria-label="${esc(t('Save to device'))}">${icon('download')}</button>`;
@@ -144,8 +144,9 @@ function checkTask(id) {
     const it = await pipe.check(id, (m) => jobUpdate(id, { stage: m.stage, p: m.p, eta: null }));
     jobEnd(id);
     await refresh();
-    if (it && it.status === 'clean' && state.settings.autoWords && it.duration <= pipe.AUTO_WORDS_MAX_SEC && !it.words) enqueue(wordsTask(id));
-    if (it && it.status === 'needs' && (state.settings.autoClean || state.forceClean.has(id))) { state.forceClean.delete(id); enqueue(cleanTask(id)); }
+    // Always by themselves: music is removed and words are checked without waiting for a tap.
+    if (it && it.status === 'clean' && !it.words) enqueue(wordsTask(id));
+    if (it && it.status === 'needs') enqueue(cleanTask(id));
   };
 }
 function wordsTask(id) {
@@ -180,7 +181,7 @@ function cleanTask(id, opts = {}) {
   };
 }
 
-async function addFiles(files, opts = {}) {
+async function addFiles(files) {
   // No limit on type, size or number: anything the device can open works.
   const list = [...files].filter((f) => f.size > 0);
   if (!list.length) { toast(t('That file is empty.')); return; }
@@ -188,15 +189,17 @@ async function addFiles(files, opts = {}) {
   for (const f of list) {
     const it = await pipe.addFile(f);
     state.items.unshift(it);
-    if (opts.clean) state.forceClean.add(it.id);
     enqueue(checkTask(it.id));
   }
   renderList();
+  // Bring the progress into view: on a phone it would otherwise be below the steps.
+  $('#fromApp').open = false;
+  $('#drop').scrollIntoView({ behavior: 'smooth', block: 'start' });
   toast(list.length > 1 ? t('addedN', { n: list.length }) : t('added1'));
 }
 
 // ---------------- player ----------------
-let audio = null, actx = null, srcNode = null, chain = null, studioOn = true;
+let audio = null;
 function audioEl() {
   if (!audio) {
     audio = new Audio();
@@ -208,22 +211,16 @@ function audioEl() {
   }
   return audio;
 }
-// Must run inside the tap itself: iPhone keeps the sound off when it is switched on later.
-function setupGraph() {
-  // Plays even when the iPhone's silent switch is on, like any music or video app.
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older phones */ }
-  if (actx) { if (actx.state !== 'running') actx.resume().catch(() => {}); return; }
-  const AC = window.AudioContext || window.webkitAudioContext;
-  actx = new AC();
-  srcNode = actx.createMediaElementSource(audioEl());
-  chain = studioChain(actx);
-  chain.output.connect(actx.destination);
-  routeStudio();
-}
-function routeStudio() {
-  if (!actx) return;
-  try { srcNode.disconnect(); } catch { /* first time */ }
-  if (studioOn) srcNode.connect(chain.input); else srcNode.connect(actx.destination);
+// Plays even when the iPhone's silent switch is on, like any music or video app.
+function loudWhenSilent() { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older phones */ } }
+// The clean picture and sound together, or the sound alone. The voice is played exactly as it was cleaned.
+const isVideo = (it) => it.kind === 'video' && (!!it.cleanVideo || (!it.clean && !it.conv));
+const dafKey = (it) => (isVideo(it) ? it.dafVideo : it.daf);
+function loadPlayable(it) {
+  if (state.dafOn && dafKey(it)) return store.loadBlob(dafKey(it), it.dafVideo ? it.cleanVideoType : 'audio/mpeg');
+  if (it.cleanVideo) return store.loadBlob(it.cleanVideo, it.cleanVideoType);
+  if (it.clean) return store.loadBlob(it.clean, it.cleanType);
+  return it.conv ? store.loadBlob(it.conv, it.convType) : store.loadBlob(it.orig, it.type);
 }
 
 let curUrl = null, posSaveT = 0, trim = null, videoEl = null;
@@ -234,15 +231,13 @@ async function play(id) {
   if (it.flags && it.flags.femaleSinging && !it.flagAck) { femaleSingingPrompt(it); return; }
   const a = audioEl();
   a.pause();
-  const showVideo = it.kind === 'video' && (!!it.cleanVideo || (!it.clean && !it.conv));
-  if (!showVideo) setupGraph();
+  const showVideo = isVideo(it);
+  loudWhenSilent();
   if (curUrl) URL.revokeObjectURL(curUrl);
-  const key = (state.dafOn && it.daf && !it.cleanVideo) ? it.daf : it.cleanVideo || it.clean || it.conv || it.orig;
-  const blob = await store.loadBlob(key, it.cleanVideo ? it.cleanVideoType : it.clean ? it.cleanType : it.conv ? it.convType : it.type);
+  const blob = await loadPlayable(it);
   curUrl = URL.createObjectURL(blob);
   state.playing = it;
   trim = null;
-  studioOn = it.cleaned ? state.settings.studio : false;
   const startAt = it.position && it.position < (it.duration || 0) - 2 ? it.position : 0;
   renderPlayer(showVideo);
   if (showVideo) {
@@ -258,7 +253,6 @@ async function play(id) {
   a.src = curUrl;
   a.playbackRate = state.settings.speed || 1;
   a.currentTime = startAt;
-  routeStudio();
   try { await a.play(); } catch { /* user can tap play */ }
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: it.name, artist: 'JustVocal' });
@@ -272,7 +266,7 @@ async function play(id) {
 const media = () => videoEl || audioEl();
 function togglePlay() {
   const m = media();
-  if (m.paused) { if (!videoEl) setupGraph(); m.play(); } else m.pause();
+  if (m.paused) { loudWhenSilent(); m.play(); } else m.pause();
 }
 function syncPlayBtn() {
   const b = $('#plPlay');
@@ -311,7 +305,7 @@ function renderPlayer(showVideo) {
   p.innerHTML = `<div class="pl">
     <div class="pl-top"><span class="pl-title">${esc(it.name)}</span><span class="pl-time" id="plTime">0:00 / ${fmtTime(it.duration)}</span>
       <button class="icon-btn" data-pl="close" aria-label="Close player">${icon('x')}</button></div>
-    ${showVideo ? '<div class="pl-vwrap"><video class="pl-video" id="plVideo" playsinline controls></video><div class="cap-box over" id="plCap"></div></div>' : `<div class="wave" id="plWave"><canvas id="plCanvas"></canvas></div><div class="cap-box" id="plCap"></div>`}
+    ${showVideo ? '<div class="pl-vwrap"><video class="pl-video" id="plVideo" playsinline controls></video><div class="cap-box over" id="plCap"></div></div><div class="wave" id="plWave" hidden><canvas id="plCanvas"></canvas></div>' : `<div class="wave" id="plWave"><canvas id="plCanvas"></canvas></div><div class="cap-box" id="plCap"></div>`}
     <div class="pl-ctrl">
       <div class="pl-main">
         <button class="icon-btn" data-pl="back" aria-label="Back 10 seconds">${icon('rotate-ccw')}</button>
@@ -320,10 +314,9 @@ function renderPlayer(showVideo) {
       </div>
       <div class="pl-side">
         <button class="chip" data-pl="speed" aria-label="Playback speed">${speed}×</button>
-        ${showVideo ? '' : `<button class="chip ${studioOn ? 'on' : ''}" data-pl="studio" aria-pressed="${studioOn}">${icon('mic')}${t('Studio Voice')}</button>
-        <button class="chip" data-pl="trim">${icon('scissors')}${t('Trim')}</button>`}
+        <button class="chip" data-pl="trim">${icon('scissors')}${t('Trim')}</button>
         ${it.captions && it.captions.length ? `<button class="chip ${state.settings.capOn ? 'on' : ''}" data-pl="cap">${icon('captions')}${t('Captions')}</button>` : ''}
-        ${it.daf && !showVideo ? `<button class="chip ${state.dafOn ? 'on' : ''}" data-pl="daf" aria-pressed="${!!state.dafOn}">${icon('drum')}${t('Daf')}</button>` : ''}
+        ${dafKey(it) ? `<button class="chip ${state.dafOn ? 'on' : ''}" data-pl="daf" aria-pressed="${!!state.dafOn}">${icon('drum')}${t('Daf')}</button>` : ''}
         <button class="chip" data-pl="download">${icon('download')}${t('Save')}</button>
       </div>
     </div>
@@ -333,6 +326,7 @@ function renderPlayer(showVideo) {
   p.hidden = false;
   if (!showVideo) {
     const w = $('#plWave');
+    new ResizeObserver(drawWave).observe(w);
     const seek = (e) => {
       if (trim) return;
       const r = w.getBoundingClientRect();
@@ -341,7 +335,6 @@ function renderPlayer(showVideo) {
       drawWave();
     };
     w.addEventListener('pointerdown', seek);
-    new ResizeObserver(drawWave).observe(w);
   } else {
     const v = $('#plVideo');
     v.addEventListener('timeupdate', onTime);
@@ -375,7 +368,7 @@ function drawWave() {
   g.clearRect(0, 0, W, H);
   const pk = it.peaks || [];
   const bars = Math.max(20, Math.floor(W / 4));
-  const a = audioEl();
+  const a = media();
   const dur = a.duration || it.duration || 1;
   const prog = a.currentTime / dur;
   const css = getComputedStyle(document.documentElement);
@@ -397,10 +390,11 @@ function drawWave() {
 
 function startTrim() {
   const it = state.playing;
-  const a = audioEl();
+  const a = media();
   const dur = a.duration || it.duration;
   trim = { a: 0, b: dur };
   const w = $('#plWave');
+  w.hidden = false;
   w.insertAdjacentHTML('beforeend', '<div class="trim-h" id="th0" aria-label="Trim start"></div><div class="trim-h" id="th1" aria-label="Trim end"></div>');
   const place = () => {
     $('#th0').style.left = (trim.a / dur) * 100 + '%';
@@ -419,7 +413,8 @@ function startTrim() {
       const move = (ev) => {
         const r = w.getBoundingClientRect();
         const t = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * dur;
-        if (k === 0) trim.a = Math.min(t, trim.b - 1); else trim.b = Math.max(t, trim.a + 1);
+        if (k === 0) trim.a = Math.max(0, Math.min(t, trim.b - 1)); else trim.b = Math.min(dur, Math.max(t, trim.a + 1));
+        if (videoEl) videoEl.currentTime = k === 0 ? trim.a : Math.max(trim.a, trim.b - 0.1); // show the picture at the cut
         place();
       };
       const up = () => { h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); };
@@ -433,6 +428,7 @@ function endTrim() {
   trim = null;
   $('#trimBar').innerHTML = '';
   document.querySelectorAll('.trim-h').forEach((x) => x.remove());
+  if (videoEl) $('#plWave').hidden = true;
   drawWave();
 }
 
@@ -453,17 +449,12 @@ $('#player').addEventListener('click', async (e) => {
       a.playbackRate = s; b.textContent = s + '×';
       break;
     }
-    case 'studio':
-      studioOn = !studioOn; setupGraph(); routeStudio();
-      b.classList.toggle('on', studioOn); b.setAttribute('aria-pressed', studioOn);
-      toast(studioOn ? t('Studio Voice on: fuller, polished voice.') : t('Studio Voice off: the plain voice.'));
-      break;
     case 'download': saveMenu(it); break;
     case 'cap': captionsMenu(it); break;
     case 'daf': {
       state.dafOn = !state.dafOn;
       const pos = a.currentTime, was = !a.paused;
-      const blob = await store.loadBlob(state.dafOn ? it.daf : it.clean, 'audio/mpeg');
+      const blob = await loadPlayable(it);
       if (curUrl) URL.revokeObjectURL(curUrl);
       curUrl = URL.createObjectURL(blob);
       a.src = curUrl; a.currentTime = pos; if (was) a.play();
@@ -510,6 +501,7 @@ function saveMenu(it) {
   const ready = {
     orig: it.kind === 'video' && !it.clean && get(it.orig, it.type),
     daf: it.daf && get(it.daf, 'audio/mpeg'),
+    dv: it.dafVideo && get(it.dafVideo, it.cleanVideoType),
     cv: it.cleanVideo && get(it.cleanVideo, it.cleanVideoType),
     mp3: (it.clean || /mpeg|mp3/.test(it.type)) && get(it.clean || it.orig, 'audio/mpeg'),
   };
@@ -518,11 +510,13 @@ function saveMenu(it) {
       <button class="btn ghost" data-dl="mp3">${icon('download')}${t('Download as MP3')}</button>
       ${it.kind === 'video' && !it.clean ? `<button class="btn ghost" data-dl="orig">${icon('file-video')}${t('Download the video')}</button>` : ''}
       ${it.daf ? `<button class="btn ghost" data-dl="daf">${icon('drum')}${t('Download the daf version (MP3)')}</button>` : ''}
+      ${it.dafVideo ? `<button class="btn ghost" data-dl="dv">${icon('file-video')}${t('Download the daf video')}</button>` : ''}
       ${it.kind === 'video' && it.cleanVideo ? `<button class="btn ghost" data-dl="cv">${icon('file-video')}${t('Download the clean video')}</button>` : ''}
     </div>`, (s) => s.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-dl]');
     if (!b) return;
-    if (b.dataset.dl === 'orig') await downloadBlob(await ready.orig, it.fileName);
+    if (b.dataset.dl === 'orig') await downloadBlob(await ready.orig, safeName(it.name) + (/\.[a-z0-9]+$/i.exec(it.fileName) || ['.mp4'])[0]);
+    else if (b.dataset.dl === 'dv') await downloadBlob(await ready.dv, safeName(it.name) + ' (daf).' + (it.cleanVideoExt || 'mp4'));
     else if (b.dataset.dl === 'daf') await downloadBlob(await ready.daf, safeName(it.name) + ' (daf).mp3');
     else if (b.dataset.dl === 'cv') await downloadBlob(await ready.cv, safeName(it.name) + '.' + (it.cleanVideoExt || 'mp4'));
     else {
@@ -639,6 +633,12 @@ function dafTask(id) {
     try {
       const r = await pipe.makeDaf(id, (m) => jobUpdate(id, { stage: m.stage, p: m.p }));
       if (r.none) { openModal(`<h3>${notice('daf').title}</h3><p>${notice('daf').none}</p>`); return; }
+      await refresh();
+      if (state.playing && state.playing.id === id) {
+        // Already open: carry on from the same moment, now with the daf.
+        savePos(media().currentTime); media().pause();
+        state.playing = null; state.dafOn = true; await play(id);
+      }
       toast(t('Daf version ready. Switch it on in the player.'));
     } finally { jobEnd(id); await refresh(); }
   };
@@ -658,7 +658,7 @@ function showWhy(it) {
   const N = notices(); const n = N[it.reason] || N.decode;
   let extra = '';
   if (it.reason === 'female-singing') extra = `<p style="font-size:14px">${n.note}</p><div class="row-btns"><button class="btn ghost" data-go="male">${t("It's a man or a child")}</button></div>`;
-  if (it.reason === 'lyrics' && it.words && it.words.topics) {
+  if (it.reason === 'lyrics' && getLang() === 'en' && it.words && it.words.topics) {
     const t = Object.entries(it.words.topics).filter(([, v]) => v).map(([k, v]) => `${{ zina: 'zina', violence: 'violence', drugs: 'intoxicants', mocking: 'mocking religion' }[k]} (${v})`).join(', ');
     if (t) extra = `<p style="font-size:14px">Found: ${esc(t)}.</p>`;
   }
@@ -683,7 +683,7 @@ function moreMenu(it) {
     <div class="menu">
       ${it.status === 'clean' ? `<button class="btn ghost" data-m="save">${icon('download')}${t('Save to device')}</button>` : ''}
       ${canExtra ? `<button class="btn ghost" data-m="extra">${icon('sparkles')}${t('Extra clean (slower, removes faint music)')}</button>` : ''}
-      ${it.status === 'clean' && !(it.words && it.words.checked) && !state.jobs.has(it.id) ? `<button class="btn ghost" data-m="words">${icon('shield-check')}${t('Check for bad words')}</button>` : ''}
+      ${it.status === 'clean' && !(it.words && (it.words.checked || it.words.error === 'language')) && !state.jobs.has(it.id) ? `<button class="btn ghost" data-m="words">${icon('shield-check')}${t('Check for bad words')}</button>` : ''}
       ${it.status === 'clean' && it.cleaned && !state.jobs.has(it.id) ? `<button class="btn ghost" data-m="daf">${icon('drum')}${it.daf ? t('Make the daf version again') : t('Daf version (optional)')}</button>` : ''}
       <button class="btn ghost" data-m="rename">${icon('pencil')}${t('Rename')}</button>
       <button class="btn danger" data-m="delete">${icon('trash-2')}${t('Delete')}</button>
@@ -746,10 +746,6 @@ function celebrate(sub) {
 async function loadSettings() {
   const s = state.settings;
   s.beepMode = await store.getSetting('beepMode', 'beep');
-  s.studio = await store.getSetting('studio', true);
-  s.autoWords = await store.getSetting('autoWords', true);
-  s.autoClean = await store.getSetting('autoClean', false);
-  s.mp3kbps = await store.getSetting('mp3kbps', 192);
   s.speed = await store.getSetting('speed', 1);
   s.lang = await store.getSetting('lang', pipe.defaultLang());
   s.capOn = await store.getSetting('capOn', true);
@@ -759,6 +755,27 @@ async function loadSettings() {
 const seg = (key, opts) => `<div class="seg" data-key="${key}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(state.settings[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 const sw = (key) => `<button class="switch ${state.settings[key] ? 'on' : ''}" data-sw="${key}" role="switch" aria-checked="${!!state.settings[key]}"></button>`;
 
+async function changeLang(l) {
+  await store.setSetting('uiLang', l);
+  await setLang(l); applyStatic(); showLang(); renderList(); renderJobs();
+  // Redraw the player's words without stopping what is playing.
+  if (state.playing && !videoEl) { endTrim(); renderPlayer(false); onTime(); }
+}
+// The language button at the top: every language by its own name, one tap away.
+function showLang() {
+  const n = UI_LANGS.find(([c]) => c === getLang())[1];
+  $('#openLang').innerHTML = `${icon('globe')}<span>${esc(n)}</span>`;
+  $('#openLang').setAttribute('aria-label', `${t('App language')}: ${n}`);
+}
+function openLang() {
+  openModal(`<h3>${t('App language')}</h3><div class="langs">${UI_LANGS.map(([c, n]) => `<button data-l="${c}" lang="${c}" class="${getLang() === c ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>`, (s) => {
+    s.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-l]');
+      if (b) { await changeLang(b.dataset.l); closeModal(); }
+    });
+  });
+}
+
 async function openSettings() {
   const info = await store.storageInfo();
   const pct = info.quota ? Math.min(100, (info.used / info.quota) * 100) : 0;
@@ -766,13 +783,9 @@ async function openSettings() {
     <div class="set">
       <div class="set-row"><div><b>${t('App language')}</b></div>
         <select class="field" id="uiSel" style="width:auto;margin:0">${UI_LANGS.map(([c, n]) => `<option value="${c}" ${getLang() === c ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div class="set-row"><div><b>${t('Main language')}</b><small>${t('langSub')}</small></div>
+      <div class="set-row"><div><b>${t('Main language')}</b><small id="langNote">${t(state.settings.lang === 'om' ? 'noWordsLang' : 'langSub')}</small></div>
         <select class="field" id="langSel" style="width:auto;margin:0">${pipe.LANGS.map(([c, n]) => `<option value="${c}" ${state.settings.lang === c ? 'selected' : ''}>${c === 'auto' ? t('Automatic') : n}</option>`).join('')}</select></div>
       <div class="set-row"><div><b>${t('Bad words')}</b><small>${t('beepSub')}</small></div>${seg('beepMode', [['beep', t('Soft beep')], ['silence', t('Silence')]])}</div>
-      <div class="set-row"><div><b>${t('Studio Voice')}</b><small>${t('studioSub')}</small></div>${sw('studio')}</div>
-      <div class="set-row"><div><b>${t('Check words automatically')}</b><small>${t('autoWordsSub')}</small></div>${sw('autoWords')}</div>
-      <div class="set-row"><div><b>${t('Clean automatically')}</b><small>${t('autoCleanSub')}</small></div>${sw('autoClean')}</div>
-      <div class="set-row"><div><b>${t('MP3 quality')}</b><small>${t('mp3Sub')}</small></div>${seg('mp3kbps', [[128, '128'], [192, '192']])}</div>
       <div class="set-row" style="display:block"><b>${t('Storage on this device')}</b><small style="display:block">${info.quota ? t('usedOf', { used: fmtSize(info.used), quota: fmtSize(info.quota) }) : fmtSize(info.used)}${info.persisted ? ' · ' + t('protected') : ''}</small><div class="meter"><i style="width:${pct.toFixed(1)}%"></i></div></div>
       <div class="set-row"><div><b>${t('Backup')}</b><small>${t('backupSub')}</small></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn ghost sm" data-b="export">${icon('archive')}${t('Save backup')}</button><button class="btn ghost sm" data-b="import">${icon('folder-open')}${t('Restore')}</button></div></div>
@@ -782,7 +795,7 @@ async function openSettings() {
       const sg = e.target.closest('.seg button');
       if (sg) {
         const key = sg.parentElement.dataset.key;
-        let v = sg.dataset.v; if (key === 'mp3kbps') v = +v;
+        const v = sg.dataset.v;
         state.settings[key] = v; await store.setSetting(key, v);
         sg.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === sg));
       }
@@ -800,11 +813,9 @@ async function openSettings() {
       }
       if (b && b.dataset.b === 'import') $('#restoreIn', s).click();
     });
-    $('#langSel', s).onchange = async (e) => { state.settings.lang = e.target.value; await store.setSetting('lang', e.target.value); };
+    $('#langSel', s).onchange = async (e) => { state.settings.lang = e.target.value; await store.setSetting('lang', e.target.value); $('#langNote', s).textContent = t(pipe.NO_WORDS.includes(e.target.value) ? 'noWordsLang' : 'langSub'); };
     $('#uiSel', s).onchange = async (e) => {
-      await store.setSetting('uiLang', e.target.value);
-      await setLang(e.target.value); applyStatic(); renderList(); renderJobs();
-      if (state.playing) renderPlayer(state.playing.kind === 'video' && (!!state.playing.cleanVideo || (!state.playing.clean && !state.playing.conv)));
+      await changeLang(e.target.value);
       openSettings();
     };
     $('#restoreIn', s).onchange = async (e) => {
@@ -851,6 +862,8 @@ $('#linkForm').addEventListener('submit', (e) => {
 
 // ---------------- wiring ----------------
 $('#openSettings').innerHTML = icon('settings');
+$('#openLang').addEventListener('click', openLang);
+document.querySelectorAll('[data-ic]').forEach((el) => { el.innerHTML = icon(el.dataset.ic); });
 $('#dropIcon').innerHTML = icon('upload');
 $('#linkIc').innerHTML = icon('link');
 $('#searchIc').innerHTML = icon('search');
@@ -885,16 +898,23 @@ async function resumeWork() {
       if (crashes <= 1) enqueue(checkTask(it.id));
     }
     if (it.status === 'cleaning') {
-      const crashes = (it.crashes || 0) + (crashed ? 1 : 0);
+      // A closing counts against the file only when no new part was finished since the last one.
+      const parts = await store.countParts(it.id);
+      const moved = parts > (it.seen || 0);
+      const crashes = !crashed ? it.crashes || 0 : moved ? Math.max(1, Math.min(2, it.crashes || 0)) : (it.crashes || 0) + 1;
       if (crashes > 2) {
-        await store.patchItem(it.id, { status: 'needs', crashes: 2, half: null });
+        await store.patchItem(it.id, { status: 'needs', crashes: 2, seen: null, half: null, error: 'memory' });
+        await store.clearParts(it.id);
         toast(t('tooHeavy'), 9000);
       } else {
-        await store.patchItem(it.id, { crashes });
+        await store.patchItem(it.id, { crashes, seen: parts });
         if (crashed) toast(t('continuing'), 7000);
         enqueue(cleanTask(it.id, { extra: !!it.runExtra, resume: true }));
       }
     }
+    // Files left waiting by an earlier version, or by a word check that could not download its model.
+    if (it.status === 'needs' && !it.error && !it.crashes) enqueue(cleanTask(it.id));
+    if (it.status === 'clean' && (!it.words || (!it.words.checked && navigator.onLine && !['memory', 'language'].includes(it.words.error)))) enqueue(wordsTask(it.id));
   }
 }
 
@@ -916,14 +936,21 @@ async function takeShared() {
   } catch { /* nothing shared */ }
 }
 
+// The page always scrolls clear of the open player, so nothing stays hidden behind it.
+new ResizeObserver(([e]) => { $('#main').style.marginBottom = e.target.hidden ? '' : `${e.target.offsetHeight}px`; }).observe($('#player'));
+
 (async function init() {
   await setLang(await store.getSetting('uiLang', guessLang()));
   applyStatic();
+  showLang();
   await loadSettings();
   await refresh();
   // Resume anything left unfinished (for example the tab was closed mid-check).
   await resumeWork();
   await refresh();
+  // First visit: show the steps without a tap.
+  $('#fromApp').open = !state.items.length;
+  $('#iosTip').hidden = !isIOS;
   takeShared();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});

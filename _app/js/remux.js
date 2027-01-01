@@ -42,18 +42,32 @@ export function collector() {
   };
 }
 
+// Codecs an MP4 file can hold. Others (VP8) go into WebM.
+const MP4_CODECS = ['avc', 'hevc', 'vp9', 'av1'];
+
+// Where a cut may start without re-encoding the picture: anywhere in an MP4 (frames before the
+// cut are kept hidden), but only on a full frame in a WebM.
+export async function cutStart(videoBlob, start) {
+  const M = await mb();
+  const vt = await new M.Input({ source: new M.BlobSource(videoBlob), formats: M.ALL_FORMATS }).getPrimaryVideoTrack();
+  if (!vt || start <= 0 || MP4_CODECS.includes(vt.codec)) return start;
+  const k = await new M.EncodedPacketSink(vt).getKeyPacket(start);
+  return k ? k.timestamp : 0;
+}
+
 // videoBlob: the original file. audioBlob: the cleaned sound. Returns { blob, ext, type }.
-export async function replaceAudio(videoBlob, audioBlob, onProgress = () => {}) {
+// start/end (seconds) copy only that part of the picture; audioBlob must already be that part.
+export async function replaceAudio(videoBlob, audioBlob, onProgress = () => {}, { start = 0, end = Infinity } = {}) {
   const M = await mb();
   const input = new M.Input({ source: new M.BlobSource(videoBlob), formats: M.ALL_FORMATS });
   const vt = await input.getPrimaryVideoTrack();
   if (!vt) throw new Error('This file has no picture.');
   const vcodec = vt.codec;
-  const dur = await input.computeDuration();
+  const dur = Math.min(end, await input.computeDuration()) - start;
 
   // A plain MP4 (not a fragmented one), so the Photos app and other apps accept it.
   // MP4 for the usual codecs; WebM when the picture is VP8 (which MP4 cannot hold).
-  const useMp4 = ['avc', 'hevc', 'vp9', 'av1'].includes(vcodec);
+  const useMp4 = MP4_CODECS.includes(vcodec);
   const format = useMp4 ? new M.Mp4OutputFormat({ fastStart: false }) : new M.WebMOutputFormat();
   let acodec = null;
   if (useMp4 && await ensureAac(M)) acodec = 'aac';
@@ -64,7 +78,7 @@ export async function replaceAudio(videoBlob, audioBlob, onProgress = () => {}) 
   const output = new M.Output({ format, target: new M.StreamTarget(file.writable, { chunked: true, chunkSize: 8 * 1024 * 1024 }) });
   const vsrc = new M.EncodedVideoPacketSource(vcodec);
   output.addVideoTrack(vsrc, { rotation: vt.rotation });
-  const asrc = new M.AudioSampleSource({ codec: acodec, bitrate: 192000 });
+  const asrc = new M.AudioSampleSource({ codec: acodec, bitrate: 256000 });
   output.addAudioTrack(asrc);
   await output.start();
 
@@ -90,11 +104,25 @@ export async function replaceAudio(videoBlob, audioBlob, onProgress = () => {}) 
   };
 
   let n = 0;
-  for await (const pkt of sink.packets()) {
+  const from = start > 0 ? await sink.getKeyPacket(start) : undefined;
+  const put = async (p) => {
+    const pkt = start > 0 ? p.clone({ timestamp: p.timestamp - start }) : p;
     await feedAudioUntil(pkt.timestamp);
     await vsrc.add(pkt, first ? { decoderConfig } : undefined);
     first = false;
-    if (++n % 200 === 0) onProgress(Math.min(0.99, pkt.timestamp / (dur || 1)));
+    if (++n % 200 === 0) onProgress(Math.max(0, Math.min(0.99, pkt.timestamp / (dur || 1))));
+  };
+  // Frames are stored in decoding order: one past the end is kept only when an earlier-shown frame needs it.
+  let past = [];
+  for await (const p of sink.packets(from || undefined)) {
+    if (p.timestamp >= end) {
+      if (p.type === 'key' || p.timestamp > end + 1) break;
+      past.push(p);
+      continue;
+    }
+    for (const x of past) await put(x);
+    past = [];
+    await put(p);
   }
   await feedAudioUntil(Infinity);
   await output.finalize();

@@ -19,7 +19,7 @@
     <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--accent)"/><g fill="#fff"><circle cx="7" cy="16" r="1.4" opacity=".55"/><rect x="10.6" y="11" width="2.8" height="10" rx="1.4"/><rect x="14.6" y="7" width="2.8" height="18" rx="1.4"/><rect x="18.6" y="11" width="2.8" height="10" rx="1.4"/><circle cx="25" cy="16" r="1.4" opacity=".55"/></g></svg>
     <span>JustVocal</span>
   </a>
-  <button class="icon-btn" id="openSettings" aria-label="Settings"></button>
+  <div class="top-act"><button class="lang-btn" id="openLang"></button><button class="icon-btn" id="openSettings" aria-label="Settings"></button></div>
 </header>
 
 <main id="main">
@@ -35,12 +35,22 @@
       <span class="drop-title" data-i18n="Add audio or video">Add audio or video</span>
       <span class="drop-sub" data-i18n="dropSub">Tap to choose, or drop files here · most audio and video, any length</span>
     </button>
-    <form class="link-row" id="linkForm" autocomplete="off">
-      <span class="link-ic" id="linkIc"></span>
-      <input id="linkInput" type="url" inputmode="url" data-i18n-ph="linkPh" placeholder="Link to a file (.mp3 or .mp4)" aria-label="Paste a link">
-      <button class="btn ghost sm" type="submit" data-i18n="Go">Go</button>
-    </form>
-    <div class="link-help" id="linkHelp" hidden></div>
+    <details class="from-app" id="fromApp">
+      <summary><span data-i18n="fromApp">Is the video in another app?</span><span data-ic="chevron-down"></span></summary>
+      <ol class="steps">
+        <li><span class="st-ic" data-ic="download"></span><span data-i18n="fromApp1">In that app, save the video to your device, if it lets you.</span></li>
+        <li><span class="st-ic" data-ic="upload"></span><span data-i18n="fromApp2">Come back, tap “Add audio or video” and choose it.</span></li>
+        <li><span class="st-ic" data-ic="audio-waveform"></span><span data-i18n="fromApp3">The music is removed by itself.</span></li>
+      </ol>
+      <p class="ios-tip" id="iosTip" data-i18n="fromAppIos" hidden>On iPhone, saved videos are in Photos and downloads are in Files.</p>
+      <p class="link-lab" data-i18n="linkLab">Links from apps do not work here. Only a link to the file itself does:</p>
+      <form class="link-row" id="linkForm" autocomplete="off">
+        <span class="link-ic" id="linkIc"></span>
+        <input id="linkInput" type="url" inputmode="url" data-i18n-ph="linkPh" placeholder="Link to a file (.mp3 or .mp4)" aria-label="Paste a link">
+        <button class="btn ghost sm" type="submit" data-i18n="Go">Go</button>
+      </form>
+      <div class="link-help" id="linkHelp" hidden></div>
+    </details>
   </section>
 
   <section class="jobs" id="jobs" aria-live="polite"></section>
@@ -77,6 +87,6 @@
 <noscript><p class="noscript">JustVocal needs JavaScript turned on.</p></noscript>
 <script type="module" src="js/app.js"></script>
 <!-- Alfirdows: link back to the main site -->
-<script src="https://alfirdows.github.io/bar.js" defer></script>
+<script src="https://alfirdows.github.io/bar.js" crossorigin defer></script>
 </body>
 </html>

@@ -61,7 +61,8 @@ export async function deleteItem(id) {
   const it = await getItem(id);
   await tx('items', 'readwrite', (s) => s.delete(id));
   await deleteBlob('h-' + id); // half-finished cleaning, if any
-  if (it) for (const k of ['orig', 'clean', 'conv', 'cleanVideo', 'daf']) if (it[k]) await deleteBlob(it[k]);
+  await clearParts(id);
+  if (it) for (const k of ['orig', 'clean', 'conv', 'cleanVideo', 'daf', 'dafVideo']) if (it[k]) await deleteBlob(it[k]);
 }
 
 // ---------- settings ----------
@@ -139,6 +140,26 @@ export async function deleteBlob(key) {
   try { await tx('blobs', 'readwrite', (s) => s.delete(key)); } catch { /* ignore */ }
 }
 
+// ---------- finished parts of a long job ----------
+// Each finished part (about 29 seconds) is kept until the whole file is done, so work that was
+// cut off continues from there instead of starting again. job: 'k' cleaning, 'w' word check.
+const partKey = (id, job, n) => `part/${id}/${job}/${String(n).padStart(6, '0')}`;
+const partRange = (id, job = '') => IDBKeyRange.bound(`part/${id}/${job}`, `part/${id}/${job}\uffff`);
+export async function savePart(id, job, n, rec) {
+  await tx('blobs', 'readwrite', (s) => s.put(rec, partKey(id, job, n)));
+}
+export async function loadParts(id, job) {
+  const d = await db();
+  return req(d.transaction('blobs').objectStore('blobs').getAll(partRange(id, job + '/')));
+}
+export async function countParts(id) {
+  const d = await db();
+  return req(d.transaction('blobs').objectStore('blobs').count(partRange(id)));
+}
+export async function clearParts(id, job = '') {
+  try { await tx('blobs', 'readwrite', (s) => s.delete(partRange(id, job))); } catch { /* ignore */ }
+}
+
 export async function storageInfo() {
   try {
     const e = await navigator.storage.estimate();
@@ -157,7 +178,7 @@ export async function exportBackup(onProgress) {
   const parts = [], index = [];
   let offset = 0, i = 0;
   for (const it of items) {
-    for (const k of ['orig', 'clean', 'conv', 'cleanVideo', 'daf']) {
+    for (const k of ['orig', 'clean', 'conv', 'cleanVideo', 'daf', 'dafVideo']) {
       if (!it[k]) continue;
       const b = await loadBlob(it[k]);
       if (!b) continue;

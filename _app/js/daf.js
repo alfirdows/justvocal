@@ -56,8 +56,12 @@ export function findHits(left, right, offset = 0) {
   const [lo, hi] = bands(m);
   const L = pick(onsetCurve(lo), 9, offset, 'dum');
   const H = pick(onsetCurve(hi), 7, offset, 'tak');
-  // When both fire together, keep one hit: the deep one, a little stronger.
-  const hits = [...L];
+  // When both fire together, keep one hit: normally the deep one.
+  // Only when the high side is clearly louder (snare, clap) is it the light one.
+  const hits = L.map((l) => {
+    const h = H.find((x) => Math.abs(l.t - x.t) < 0.035);
+    return h && h.db > l.db + 6 ? { ...h, t: l.t } : l;
+  });
   for (const h of H) if (!L.some((l) => Math.abs(l.t - h.t) < 0.035)) hits.push(h);
   hits.sort((a, b) => a.t - b.t);
   // Make loudness relative: the strongest hits in the part play full, quiet ones softer.

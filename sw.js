@@ -1,6 +1,6 @@
 // The lock. This page's files are stored encrypted (AES-256-GCM) in /jv/. When the owner has entered
 // the code on this device, this worker decrypts them as they are read. Without the code there is nothing to show.
-const BUILD = '2132099569';
+const BUILD = 'aa6bc0fa32';
 const FILES = '/jv/';
 const SAVED = 'jv-locked-files';              // encrypted copies, so the app also opens offline
 const GATE = 'jv-gate-' + BUILD;
